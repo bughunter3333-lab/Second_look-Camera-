@@ -128,11 +128,24 @@ $('shut').onclick = () => {
 };
 for (const i of ['strength', 'grain', 'leak']) $(i).oninput = preview;
 $('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('grid').hidden = $('change').hidden = false; view = { ...HOME }; clear(); if (wantCam && !stream) camera(); };
-$('save').onclick = async () => {
-  const b = $('save'); b.disabled = true; b.textContent = 'Saving…'; await new Promise(r => setTimeout(r, 30));
-  const blob = await new Promise(r => develop(9999, look, opts()).toBlob(r, 'image/jpeg', .93)), n = new Date(), p = v => String(v).padStart(2, '0'), name = `second-look-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.jpg`;
-  try { if (dl) { await dl.save({ filename: name, data: blob }); $('note').textContent = 'Saved.'; } else if (self === top) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); $('note').textContent = 'Saved to your downloads.'; } else throw 0; }
-  catch { $('held').src = URL.createObjectURL(blob); $('held').hidden = false; $('out').hidden = true; $('note').textContent = 'Not saved yet. Press and hold the photo to save it.'; }
-  b.disabled = false; b.textContent = 'Save photo';
-};
+let made = null; // last finished photo, kept so a second tap on Share is instant
+async function finish() {
+  const key = JSON.stringify([look, opts()]); if (made?.key === key && made.shot === shot) return made.file;
+  await new Promise(r => setTimeout(r, 30));
+  const blob = await new Promise((r, no) => develop(9999, look, opts()).toBlob(b => b ? r(b) : no(new Error('encode')), 'image/jpeg', .93)), n = new Date(), p = v => String(v).padStart(2, '0');
+  const file = new File([blob], `second-look-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.jpg`, { type: 'image/jpeg' });
+  made = { key, shot, file }; return file;
+}
+async function working(b, text, job) { const t = b.textContent; $('save').disabled = $('share').disabled = true; b.textContent = text; try { await job(); } finally { b.textContent = t; $('save').disabled = $('share').disabled = false; } }
+const hold = f => { $('held').src = URL.createObjectURL(f); $('held').hidden = false; $('out').hidden = true; $('note').textContent = 'Not saved yet. Press and hold the photo to save it.'; };
+$('save').onclick = () => working($('save'), 'Saving…', async () => {
+  let f; try { f = await finish(); } catch { $('note').textContent = 'The photo could not be made. Close other apps and try again.'; return; }
+  try { if (dl) { await dl.save({ filename: f.name, data: f }); $('note').textContent = 'Saved.'; } else if (self === top) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); $('note').textContent = 'Saved to your downloads.'; } else throw 0; }
+  catch { hold(f); }
+});
+try { $('share').hidden = self !== top || !navigator.canShare?.({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] }); } catch {}
+$('share').onclick = () => working($('share'), 'Opening…', async () => {
+  try { await navigator.share({ files: [await finish()] }); } catch (e) { if (e.name === 'NotAllowedError') $('note').textContent = 'Photo ready. Tap Share again.'; else if (e.name !== 'AbortError') $('note').textContent = 'Sharing did not work. Use Save photo.'; }
+});
+if (self === top && 'serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) navigator.serviceWorker.register('sw.js').catch(() => {});
 requestAnimationFrame(frame);

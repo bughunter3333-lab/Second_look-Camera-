@@ -1,0 +1,12 @@
+// Installed-app check: real headers, offline start, sharing, live camera.
+import { createRequire } from 'node:module'; import http from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import assert from 'node:assert/strict';
+const { chromium } = createRequire('/opt/npm-tools/node_modules/')('playwright'), H = JSON.parse(readFileSync('vercel.json')).headers[0].headers, T = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+const s = http.createServer((q, a) => { const f = 'site' + (q.url === '/' ? '/index.html' : q.url.split('?')[0]); if (!existsSync(f)) { a.statusCode = 404; return a.end(); } H.forEach(h => a.setHeader(h.key, h.value)); a.setHeader('content-type', T[f.split('.').pop()] || 'text/plain'); a.end(readFileSync(f)); }).listen(8124);
+const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), c = await b.newContext({ viewport: { width: 390, height: 780 }, permissions: ['camera'] }), p = await c.newPage(), bad = [], out = [];
+p.on('pageerror', e => bad.push(e.message)); p.on('console', m => m.type() === 'error' && bad.push(m.text())); p.on('request', r => new URL(r.url()).host !== 'localhost:8124' && !r.url().startsWith('blob:') && out.push(r.url()));
+await p.addInitScript(() => { navigator.canShare = () => true; navigator.share = async d => { window.sent = [d.files[0].name, d.files[0].size, d.files[0].type]; }; });
+await p.goto('http://localhost:8124/'); await p.evaluate(() => navigator.serviceWorker.ready); assert.ok(await p.evaluate(() => document.fonts.load('16px Figtree').then(f => f.length)));
+const cdp = await c.newCDPSession(p); console.log('install problems:', JSON.stringify((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.map(e => e.errorId)));
+await p.waitForTimeout(500); s.close(); s.closeAllConnections(); await c.setOffline(true); await p.reload(); assert.equal(await p.textContent('h1'), 'Second Look');
+await p.click('#cam'); await p.waitForFunction(() => document.getElementById('start').hidden); await p.click('#shut'); await p.click('#share'); await p.waitForFunction(() => window.sent); console.log('offline camera and share:', await p.evaluate(() => window.sent));
+await p.waitForTimeout(200); assert.equal(await p.textContent('#share'), 'Share'); await p.screenshot({ path: '/tmp/e2e/site.png' }); assert.deepEqual(bad, []); assert.deepEqual(out, []); await b.close(); console.log('site ok');
