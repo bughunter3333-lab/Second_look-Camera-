@@ -121,13 +121,13 @@ function preview() { cancelAnimationFrame(busy); busy = requestAnimationFrame(()
 $('shut').onclick = () => {
   const [, , sw] = rect(view); if (!sw || !size()[0]) return;
   shot = document.createElement('canvas'); shot.width = Math.round(Math.min(2400, sw)); shot.height = Math.round(shot.width / .75); const g = shot.getContext('2d'); g.imageSmoothingQuality = 'high'; paint(g, shot.width, shot.height, view);
-  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('grid').hidden = $('change').hidden = true;
+  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('grid').hidden = $('change').hidden = $('level').hidden = true;
   $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : '';
   const L = $('looks'); L.textContent = ''; for (const l of [{ id: 'none', name: 'No look' }, ...LOOKS]) { const b = document.createElement('button'); b.append(develop(152, l.id, { strength: .85, grain: .2 }), l.name); b.setAttribute('aria-pressed', l.id === look); b.onclick = () => { look = l.id; for (const q of L.children) q.setAttribute('aria-pressed', q === b); preview(); }; L.append(b); }
   preview();
 };
 for (const i of ['strength', 'grain', 'leak']) $(i).oninput = preview;
-$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('grid').hidden = $('change').hidden = false; view = { ...HOME }; clear(); if (wantCam && !stream) camera(); };
+$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('grid').hidden = $('change').hidden = false; view = { ...HOME }; $('level').hidden = mode !== 'cam' || !('DeviceMotionEvent' in window); clear(); if (wantCam && !stream) camera(); };
 let made = null; // last finished photo, kept so a second tap on Share is instant
 async function finish() {
   const key = JSON.stringify([look, opts()]); if (made?.key === key && made.shot === shot) return made.file;
