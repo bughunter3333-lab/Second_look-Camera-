@@ -1,0 +1,23 @@
+import { createRequire } from 'node:module'; import { execSync } from 'node:child_process'; import http from 'node:http'; import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'; import assert from 'node:assert/strict';
+const { chromium } = createRequire('/opt/npm-tools/node_modules/')('playwright'); const T = '/tmp/e2e'; mkdirSync(T, { recursive: true });
+const s = http.createServer((q, a) => { a.setHeader('content-type', 'text/html'); a.end(readFileSync('dist/index.html')); }).listen(8123), url = 'http://localhost:8123/';
+const phone = { viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, hasTouch: true, acceptDownloads: true }, errs = [];
+const go = async (b, o = {}) => { const c = await b.newContext({ ...phone, ...o }), p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.route('**/fonts.g*/**', r => r.abort()); await p.goto(url); return p; };
+const drag = async (p, a, b) => { const r = await p.locator('#view').boundingBox(); await p.mouse.move(r.x + a[0] * r.width, r.y + a[1] * r.height); await p.mouse.down(); await p.mouse.move(r.x + b[0] * r.width, r.y + b[1] * r.height, { steps: 6 }); await p.mouse.up(); };
+let b = await chromium.launch(), p = await go(b); await p.waitForTimeout(300); await p.screenshot({ path: T + '/1start.png' });
+writeFileSync(T + '/pan.png', Buffer.from((await p.evaluate(src => { const f = new Function(src + ';return drawScene(document.createElement("canvas")).toDataURL()'); return f(); }, readFileSync('src/scene.js', 'utf8').replace('export ', ''))).split(',')[1], 'base64'));
+await p.click('#practice'); await drag(p, [.62, .3], [.92, .6]); await p.waitForTimeout(200); await p.screenshot({ path: T + '/2lock.png' }); assert.match(await p.textContent('#say'), /Drag the photo left/);
+await p.click('#zoom button'); await p.waitForTimeout(900); assert.match(await p.textContent('#say'), /Lined up/); await p.screenshot({ path: T + '/3fit.png' });
+await p.click('#shut'); await p.waitForTimeout(700); await p.screenshot({ path: T + '/4edit.png' });
+const [d] = await Promise.all([p.waitForEvent('download'), p.click('#save')]); await d.saveAs(T + '/saved.jpg'); console.log('saved', d.suggestedFilename());
+await p.click('#back'); await p.click('#find'); await p.waitForTimeout(200); await p.screenshot({ path: T + '/5find.png' });
+await p.click('#change'); await p.click('#cam'); await p.waitForTimeout(400); console.log('no camera:', await p.textContent('#why')); 
+await p.setViewportSize({ width: 360, height: 600 }); await p.waitForTimeout(200); await p.screenshot({ path: T + '/6small.png' }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 360));
+await b.close();
+// Moving fake camera: pans right across a still, so the locked frame must slide left
+execSync(`ffmpeg -y -v error -loop 1 -i ${T}/pan.png -vf "scale=1800:-1,crop=960:720:'min(700,max(0,(t-3)*60))':300,fps=20,format=yuvj420p" -t 14 -c:v mjpeg -q:v 3 ${T}/cam.mjpeg`);
+b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${T}/cam.mjpeg`] }); p = await go(b, { permissions: ['camera'] });
+await p.click('#cam'); await p.waitForFunction(() => document.getElementById('start').hidden); await p.waitForTimeout(300); await drag(p, [.55, .3], [.88, .63]);
+const log = []; for (let i = 0; i < 9; i++) { await p.waitForTimeout(600); log.push(await p.textContent('#say')); if (i % 4 === 0) await p.screenshot({ path: `${T}/cam${i}.png` }); } console.log(log.join(' | '));
+await p.click('#shut'); await p.waitForTimeout(400); assert.ok(await p.isVisible('#save')); await b.close();
+assert.deepEqual(errs, []); console.log('ok'); s.close();

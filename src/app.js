@@ -1,0 +1,138 @@
+import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { LOOKS, applyLook } from './looks.js'; import { drawScene } from './scene.js';
+const $ = i => document.getElementById(i), cv = $('view'), ctx = cv.getContext('2d'), video = $('video');
+const AW = 144, AH = 192, an = document.createElement('canvas'); an.width = AW; an.height = AH; const actx = an.getContext('2d', { willReadFrequently: true });
+const scene = drawScene(document.createElement('canvas'));
+let mode = 'start', src = scene, stream = null, box = null, tracker = null, draft = null, was = false, fitOn = false, lastT = -1, lastA = 0, ideas = [], idea = 0, tilt = null, showLevel = false, grid = true, wantCam = false, caps = null;
+let view = { cx: .5, cy: .5, z: 1 };
+const HOME = { cx: .5, cy: .5, z: 1 };
+
+const size = () => src === video ? [video.videoWidth, video.videoHeight] : [src.width, src.height];
+function base() { const [w, h] = size(), bw = Math.min(w, h * .75), bh = bw / .75; return { x: (w - bw) / 2, y: (h - bh) / 2, w: bw, h: bh }; }
+function rect(v) { const b = base(); return [b.x + (v.cx - .5 / v.z) * b.w, b.y + (v.cy - .5 / v.z) * b.h, b.w / v.z, b.h / v.z]; }
+const toScreen = b => ({ cx: (b.cx - view.cx) * view.z + .5, cy: (b.cy - view.cy) * view.z + .5, s: b.s * view.z });
+const toBase = b => ({ cx: (b.cx - .5) / view.z + view.cx, cy: (b.cy - .5) / view.z + view.cy, s: b.s / view.z });
+function paint(c, w, h, v) { c.fillStyle = '#111'; c.fillRect(0, 0, w, h); if (size()[0]) c.drawImage(src, ...rect(v), 0, 0, w, h); }
+function grab(v) { paint(actx, AW, AH, v); return actx.getImageData(0, 0, AW, AH).data; }
+function grey() { const p = grab(HOME), o = new Uint8ClampedArray(AW * AH); for (let i = 0; i < o.length; i++) o[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2]; return o; }
+
+let said = ''; function say(t, ok = false) { if (t !== said) { said = t; $('say').textContent = t; } $('say').classList.toggle('ok', ok); $('shut').classList.toggle('ok', ok); }
+const idle = () => mode === 'cam' ? 'Drag a frame round what caught your eye' : 'Drag a frame. Use two fingers to move the photo.';
+function clear(msg) { box = tracker = draft = null; ideas = []; was = fitOn = false; if (mode === 'cam') view = { ...HOME }; $('clear').disabled = true; buttons(); say(msg || idle()); }
+function lock(b) { fitOn = false; if (mode === 'cam') view = { ...HOME }; box = b; was = false; if (mode === 'cam') tracker = createTracker(grey(), AW, AH, b); $('clear').disabled = false; buttons(); }
+
+const WORDS = { cam: { left: 'Turn left', right: 'Turn right', up: 'Tilt up', down: 'Tilt down', closer: 'Step closer, or zoom to fit', back: 'Step back' }, still: { left: 'Drag the photo right', right: 'Drag the photo left', up: 'Drag the photo down', down: 'Drag the photo up', closer: 'Zoom in', back: 'Zoom out' } };
+
+function buttons() {
+  const z = $('zoom'); z.textContent = '';
+  const add = (t, fn, on) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; if (on !== undefined) b.setAttribute('aria-pressed', on); z.append(b); };
+  if (mode === 'start') return;
+  if (box) return add(fitOn ? 'Stop zooming' : 'Zoom to fit', () => { fitOn = !fitOn; if (!fitOn && mode === 'cam') view = { ...HOME }; buttons(); }, fitOn);
+  if (mode === 'still') { add('Zoom out', () => zoomBy(.8)); add('Zoom in', () => zoomBy(1.25)); return; }
+  if (!caps?.zoom || caps.zoom.max <= caps.zoom.min) return;
+  const now = stream.getVideoTracks()[0].getSettings().zoom || 1, set = [caps.zoom.min < 1 ? caps.zoom.min : 0, 1, 2, 4, 8].filter(v => v && v >= caps.zoom.min && v <= caps.zoom.max);
+  for (const v of set) add((v < 1 ? v.toFixed(1).slice(1) : v) + 'x', async () => { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: v }] }); } catch {} setTimeout(buttons, 150); }, Math.abs(now - v) < .06);
+}
+function zoomBy(k) { fitOn = false; view.z = Math.min(8, Math.max(.4, view.z * k)); }
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (!$('edit').hidden || document.hidden) return;
+  const d = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * d), H = Math.round(cv.clientHeight * d); if (!W) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  if (tracker && t - lastA > 38 && video.currentTime !== lastT) {
+    lastA = t; lastT = video.currentTime; const r = tracker.update(grey());
+    if (r.lost) { clear('Lost sight of it. Draw the frame again.'); } else box = r.box;
+  }
+  if (fitOn && box) {
+    const z = 1 / box.s, half = mode === 'cam' ? Math.min(.5, .5 / z) : 0, c = v => mode === 'cam' ? Math.min(1 - half, Math.max(half, v)) : v;
+    const g = { cx: c(box.cx), cy: c(box.cy), z: mode === 'cam' ? Math.max(1, z) : z }, k = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : .22; for (const q in g) view[q] += (g[q] - view[q]) * k;
+  }
+  paint(ctx, W, H, view);
+  if (grid && mode !== 'start') { ctx.fillStyle = '#ffffff66'; for (const q of [1 / 3, 2 / 3]) { ctx.fillRect(W * q, 0, d, H); ctx.fillRect(0, H * q, W, d); } }
+  if (showLevel && tilt !== null && mode === 'cam') { const ok = Math.abs(tilt) < 1.2; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-tilt * Math.PI / 180); ctx.fillStyle = ok ? '#4ee08a' : '#fff'; ctx.fillRect(-W * .2, -d, W * .4, 2 * d); ctx.restore(); }
+  const b = draft || (box && toScreen(box)) || (mode === 'start' && { cx: .775, cy: .455, s: .33 });
+  if (!b) return;
+  const g = guide(b, was); if (!draft && box) { was = g.aligned; say(g.aligned ? 'Lined up. Take it.' : WORDS[mode][g.move], g.aligned); }
+  const lw = 3.5 * d, x = (b.cx - b.s / 2) * W, y = (b.cy - b.s / 2) * H, bw = b.s * W, bh = b.s * H, m = lw * 1.2, ok = box && !draft && g.aligned;
+  const X = ok ? m : x, Y = ok ? m : y, BW = ok ? W - 2 * m : bw, BH = ok ? H - 2 * m : bh;
+  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.roundRect(X, Y, BW, BH, 10 * d); ctx.fillStyle = mode === 'start' ? '#0000' : '#0004'; ctx.fill('evenodd');
+  ctx.strokeStyle = ok ? '#4ee08a' : '#ffd23f'; ctx.lineWidth = lw; ctx.beginPath(); ctx.roundRect(X, Y, BW, BH, 10 * d); ctx.stroke();
+  if (box && !draft && !ok && g.move && !['closer', 'back'].includes(g.move)) {
+    const a = { left: Math.PI, right: 0, up: -Math.PI / 2, down: Math.PI / 2 }[g.move]; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(a); ctx.translate((g.move === 'up' || g.move === 'down' ? H : W) * .5 - 44 * d, 0);
+    ctx.lineCap = ctx.lineJoin = 'round'; for (const [c, w] of [['#111a', 13], ['#ffd23f', 7]]) { ctx.strokeStyle = c; ctx.lineWidth = w * d; ctx.beginPath(); ctx.moveTo(-10 * d, -18 * d); ctx.lineTo(10 * d, 0); ctx.lineTo(-10 * d, 18 * d); ctx.stroke(); } ctx.restore();
+  }
+}
+
+// Drawing, moving and pinching
+const pts = new Map(); let from = null, pinch = null;
+const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+cv.onpointerdown = e => { if (mode === 'start') return; cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); from = pts.size === 1 ? pos(e) : null; if (pts.size === 2) { draft = null; pinch = null; } };
+cv.onpointermove = e => {
+  if (!pts.has(e.pointerId)) return; const old = pts.get(e.pointerId), p = pos(e); pts.set(e.pointerId, p);
+  if (pts.size === 2 && mode === 'still') { fitOn = false; const [a, b] = [...pts.values()], n = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; if (pinch) { zoomBy(n.d / (pinch.d || 1)); view.cx -= (n.x - pinch.x) / view.z; view.cy -= (n.y - pinch.y) / view.z; } pinch = n; return; }
+  if (pts.size !== 1 || !from) return;
+  if (box && mode === 'still') { fitOn = false; view.cx -= (p[0] - old[0]) / view.z; view.cy -= (p[1] - old[1]) / view.z; return; }
+  if (box) return;
+  const dx = p[0] - from[0], dy = p[1] - from[1], s = Math.max(Math.abs(dx), Math.abs(dy)); if (s < .03) return;
+  draft = clampBox({ cx: from[0] + Math.sign(dx || 1) * s / 2, cy: from[1] + Math.sign(dy || 1) * s / 2, s }); say('Let go to lock the frame');
+};
+cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); pinch = null; if (draft && e.type === 'pointerup') { const b = draft; draft = null; lock(toBase(b)); } else if (draft) { draft = null; say(idle()); } from = null; };
+cv.addEventListener('wheel', e => { if (mode === 'still') { e.preventDefault(); zoomBy(Math.exp(-e.deltaY / 500)); } }, { passive: false });
+
+function open(m, s) { mode = m; src = s; view = { ...HOME }; ideas = []; $('start').hidden = true; $('change').hidden = $('grid').hidden = false; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; clear(); }
+function stop() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+function home(why) { stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('change').hidden = $('grid').hidden = $('level').hidden = true; $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
+async function camera() {
+  $('cam').disabled = true; $('cam').textContent = 'Starting…';
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw { name: 'Unsupported' };
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+    video.srcObject = stream; await video.play(); caps = stream.getVideoTracks()[0].getCapabilities?.() || null; wantCam = true;
+    stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); open('cam', video);
+  } catch (e) {
+    home(e.name === 'NotFoundError' ? 'No camera found here. Try the practice scene or a photo.' : e.name === 'NotReadableError' ? 'Another app is using the camera. Close it and try again.' : 'The camera is not available here. If you are in the Claude app, open this page in Safari or Chrome. If you just allowed it, tap Start camera again.');
+  }
+  $('cam').disabled = false; $('cam').textContent = 'Start camera';
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (stream) stop(); } else if (wantCam && !stream && $('edit').hidden) camera(); });
+$('cam').onclick = camera; $('practice').onclick = () => open('still', scene); $('pick').onclick = () => $('file').click(); $('change').onclick = () => home();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const im = new Image(), u = URL.createObjectURL(f);
+  try { im.src = u; await im.decode(); const k = Math.min(1, 4000 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); open('still', c); }
+  catch { home('That file could not be opened as a photo. Try a JPEG or PNG.'); } URL.revokeObjectURL(u);
+};
+$('grid').onclick = () => { grid = !grid; $('grid').setAttribute('aria-pressed', grid); };
+$('clear').onclick = () => clear();
+$('find').onclick = () => { if (box || !ideas.length || mode === 'cam') { const next = box && ideas.length; if (!next || mode === 'cam') { if (mode === 'cam') view = { ...HOME }; ideas = suggest(grab(view), AW, AH).map(toBase); if (!next) idea = 0; } } const b = ideas[idea++ % ideas.length]; lock(b); };
+const onTilt = e => { const g = e.accelerationIncludingGravity; if (!g || g.x === null) return; const a = Math.atan2(g.x, g.y) * 180 / Math.PI, v = ((a + 45) % 90 + 90) % 90 - 45; tilt = tilt === null ? v : tilt * .8 + v * .2; };
+$('level').onclick = async () => {
+  if (showLevel) { showLevel = false; removeEventListener('devicemotion', onTilt); $('level').setAttribute('aria-pressed', false); return; }
+  try { if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') throw 0; const p = await Promise.race([Promise.resolve(self.claude?.use?.('permissions')), new Promise(r => setTimeout(r, 1500))]); if (p?.request) await p.request(['motion']); } catch { $('level').hidden = true; say('The level is not available on this phone'); return; }
+  tilt = null; showLevel = true; addEventListener('devicemotion', onTilt); $('level').setAttribute('aria-pressed', true); setTimeout(() => { if (showLevel && tilt === null) { showLevel = false; $('level').hidden = true; } }, 1500);
+};
+
+// Darkroom
+let shot = null, look = 'tea', seed = 1, dl = null, busy = 0;
+Promise.resolve(self.claude?.use?.('downloads')).then(d => dl = d, () => {});
+const opts = () => ({ strength: $('strength').value / 100, grain: $('grain').value / 100, leak: $('leak').value / 100, seed });
+function develop(w, id, o) { const c = document.createElement('canvas'); c.width = Math.min(w, shot.width); c.height = Math.round(c.width * shot.height / shot.width); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(shot, 0, 0, c.width, c.height); if (id !== 'none') { const d = g.getImageData(0, 0, c.width, c.height); applyLook(d.data, c.width, c.height, id, o); g.putImageData(d, 0, 0); } return c; }
+function preview() { cancelAnimationFrame(busy); busy = requestAnimationFrame(() => { const c = develop(720, look, opts()), o = $('out'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); o.hidden = false; $('held').hidden = true; }); }
+$('shut').onclick = () => {
+  const [, , sw] = rect(view); if (!sw || !size()[0]) return;
+  shot = document.createElement('canvas'); shot.width = Math.round(Math.min(2400, sw)); shot.height = Math.round(shot.width / .75); const g = shot.getContext('2d'); g.imageSmoothingQuality = 'high'; paint(g, shot.width, shot.height, view);
+  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('grid').hidden = $('change').hidden = true;
+  $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : '';
+  const L = $('looks'); L.textContent = ''; for (const l of [{ id: 'none', name: 'No look' }, ...LOOKS]) { const b = document.createElement('button'); b.append(develop(152, l.id, { strength: .85, grain: .2 }), l.name); b.setAttribute('aria-pressed', l.id === look); b.onclick = () => { look = l.id; for (const q of L.children) q.setAttribute('aria-pressed', q === b); preview(); }; L.append(b); }
+  preview();
+};
+for (const i of ['strength', 'grain', 'leak']) $(i).oninput = preview;
+$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('grid').hidden = $('change').hidden = false; view = { ...HOME }; clear(); if (wantCam && !stream) camera(); };
+$('save').onclick = async () => {
+  const b = $('save'); b.disabled = true; b.textContent = 'Saving…'; await new Promise(r => setTimeout(r, 30));
+  const blob = await new Promise(r => develop(9999, look, opts()).toBlob(r, 'image/jpeg', .93)), n = new Date(), p = v => String(v).padStart(2, '0'), name = `second-look-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.jpg`;
+  try { if (dl) { await dl.save({ filename: name, data: blob }); $('note').textContent = 'Saved.'; } else if (self === top) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); $('note').textContent = 'Saved to your downloads.'; } else throw 0; }
+  catch { $('held').src = URL.createObjectURL(blob); $('held').hidden = false; $('out').hidden = true; $('note').textContent = 'Not saved yet. Press and hold the photo to save it.'; }
+  b.disabled = false; b.textContent = 'Save photo';
+};
+requestAnimationFrame(frame);

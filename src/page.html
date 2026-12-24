@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Second Look camera</title>
+<meta name="claude:search" content="A camera web app that helps you line up a better photo. Draw a frame round something in the view, follow the prompts until it fills the picture, take the shot and add a film look. Includes a practice harbour scene and a mode for existing photos. Styled like a pale toy camera with a red shutter. Also a photo composition coach or framing assistant.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap">
+<style>/*CSS*/</style></head><body>
+<main class="app">
+<header><h1>Second Look</h1><button id="grid" aria-pressed="true" hidden>Grid</button><button id="level" aria-pressed="false" hidden>Level</button><button id="change" hidden>Change</button><claude-share></claude-share></header>
+<div id="shoot" class="dark">
+ <div class="finder"><div class="glass"><canvas id="view" aria-label="Viewfinder. Drag to draw a frame."></canvas>
+  <div class="start" id="start"><p>Draw a frame round the photo you want. Then line it up.</p>
+   <button class="big" id="cam">Start camera</button>
+   <div class="row"><button class="pale" id="practice">Practice scene</button><button class="pale" id="pick">Use a photo</button></div>
+   <small id="why">Nothing you point at is uploaded. It all stays on this device.</small></div>
+ </div></div>
+ <div class="say" id="say" role="status" aria-live="polite">Pick how you want to start</div>
+ <div class="zoom" id="zoom"></div>
+ <div class="deck"><button class="key" id="find" disabled>Find a shot</button><button class="shut" id="shut" aria-label="Take photo" disabled></button><button class="key" id="clear" disabled>Clear</button></div>
+</div>
+<div id="edit" class="dark" hidden>
+ <div class="print"><canvas id="out" aria-label="Your photo"></canvas><img id="held" alt="Your finished photo" hidden></div>
+ <div class="looks" id="looks" role="group" aria-label="Film looks"></div>
+ <div class="dials"><label for="strength">Strength<input id="strength" type="range" min="0" max="100" value="85"></label><label for="grain">Grain<input id="grain" type="range" min="0" max="100" value="40"></label><label for="leak">Light leak<input id="leak" type="range" min="0" max="100" value="0"></label></div>
+ <p id="note" role="status"></p>
+ <div class="end"><button class="key" id="back">Back</button><button class="big" id="save">Save photo</button></div>
+</div>
+<input id="file" type="file" accept="image/*" hidden>
+<video id="video" playsinline muted hidden></video>
+</main>
+<script>{
+/*JS*/
+}</script></body></html>
