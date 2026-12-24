@@ -1,1 +1,12 @@
-{"name":"photo-walk","private":true,"type":"module","scripts":{"test":"node --test test/engine.test.mjs","build":"node build.mjs"}}
+{
+  "name": "photo-walk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/engine.test.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  }
+}

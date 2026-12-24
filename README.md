@@ -1,16 +1,17 @@
 # Second Look
 
-A camera web app that helps you line up a better photo. Draw a frame round what caught your eye, follow the prompts until it turns green, take the shot, then add a film look.
+A camera web app that helps you line up a better photo. Point it at something and it marks a frame by itself. Follow the prompts until it turns green, take the shot, then add a film look.
 
 - Follows the frame with its own motion tracker, on the phone
-- Suggests a frame by finding what stands out in the view
+- Finds the main subject with a small AI model that runs on the phone, and frames it by itself. You can also draw your own
 - Six film looks with grain and light leaks
 - Installs to the home screen and opens offline
-- No accounts, no uploads, no dependencies
+- No accounts, no uploads
 
 ## Run it
 
-    node build.mjs
+    npm ci
+    npm run build
     npx serve site
 
 Browsers only allow the camera on `localhost` or over HTTPS. To put it online, host the `site` folder anywhere; `vercel.json` has the settings and security headers for Vercel.
@@ -27,4 +28,6 @@ The browser test in `test/e2e.mjs` also needs Playwright and ffmpeg.
 - Tracking needs some detail in the view, so plain walls and very dark scenes will not lock.
 - Small frames give small photos.
 
-The Figtree font is under the SIL Open Font License (`static/figtree-LICENSE.txt`).
+## Credits
+
+The subject finder is the small version of [U2-Net](https://github.com/xuebinqin/U-2-Net), run with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime). It is downloaded once, on first use. The Figtree font is under the SIL Open Font License (`static/figtree-LICENSE.txt`).

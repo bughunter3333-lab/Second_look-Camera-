@@ -18,7 +18,7 @@ export function suggest(px, w, h) {
       S[y * W + x] += Math.abs(p / n - q / m);
     } }
   let max = 0, mean = 0; for (const v of S) { max = Math.max(max, v); mean += v / S.length; }
-  if (max < 6) return [{ cx: .5, cy: .5, s: .62 }];
+  if (max < 6) return [{ cx: .5, cy: .5, s: .62, plain: true }];
   const T = mean + (max - mean) * .25; let total = 0;
   for (let i = 0; i < S.length; i++) { S[i] = S[i] > T ? (S[i] - T) / (max - T) : 0; total += S[i]; }
   const X = S.map((v, i) => v * (i % W + .5)), Y = S.map((v, i) => v * ((i / W | 0) + .5)), [I, IX, IY] = [S, X, Y].map(integral), all = [];

@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Second Look camera</title>
-<meta name="claude:search" content="A camera web app that helps you line up a better photo. Draw a frame round something in the view, follow the prompts until it fills the picture, take the shot and add a film look. Includes a practice harbour scene and a mode for existing photos. Styled like a pale toy camera with a red shutter. Also a photo composition coach or framing assistant.">
+<meta name="claude:search" content="A camera web app that finds a better photo in what you point at. It marks a frame by itself, or you draw one; follow the prompts until it fills the picture, take the shot and add a film look. Includes a practice harbour scene and a mode for existing photos. Styled like a pale toy camera with a red shutter. Also a photo composition coach or framing assistant.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap">
 <style>/*CSS*/</style></head><body>
 <main class="app">
-<header><h1>Second Look</h1><button id="grid" aria-pressed="true" hidden>Grid</button><button id="level" aria-pressed="false" hidden>Level</button><button id="change" hidden>Change</button><claude-share></claude-share></header>
+<header><h1>Second Look</h1><button id="auto" aria-pressed="true" hidden>Auto</button><button id="grid" aria-pressed="true" hidden>Grid</button><button id="level" aria-pressed="false" hidden>Level</button><button id="change" hidden>Change</button><claude-share></claude-share></header>
 <div id="shoot" class="dark">
  <div class="finder"><div class="glass"><canvas id="view" aria-label="Viewfinder. Drag to draw a frame."></canvas>
-  <div class="start" id="start"><p>Draw a frame round the photo you want. Then line it up.</p>
+  <div class="start" id="start"><p>Point at anything. It finds the shot, you line it up.</p>
    <button class="big" id="cam">Start camera</button>
    <div class="row"><button class="pale" id="practice">Practice scene</button><button class="pale" id="pick">Use a photo</button></div>
    <small id="why">Nothing you point at is uploaded. It all stays on this device.</small></div>
