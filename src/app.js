@@ -90,7 +90,7 @@ async function camera() {
     video.srcObject = stream; await video.play(); caps = stream.getVideoTracks()[0].getCapabilities?.() || null; wantCam = true;
     stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); open('cam', video);
   } catch (e) {
-    home(e.name === 'NotFoundError' ? 'No camera found here. Try the practice scene or a photo.' : e.name === 'NotReadableError' ? 'Another app is using the camera. Close it and try again.' : 'The camera is not available here. If you are in the Claude app, open this page in Safari or Chrome. If you just allowed it, tap Start camera again.');
+    home(e.name === 'NotFoundError' ? 'No camera found here. Try the practice scene or a photo.' : e.name === 'NotReadableError' ? 'Another app is using the camera. Close it and try again.' : self === top ? 'Camera access is off. Allow it for this site in your browser settings, then tap Start camera again.' : 'The camera is not available here. If you are in the Claude app, open this page in Safari or Chrome. If you just allowed it, tap Start camera again.');
   }
   $('cam').disabled = false; $('cam').textContent = 'Start camera';
 }
