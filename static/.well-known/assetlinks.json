@@ -1,0 +1,4 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": { "namespace": "android_app", "package_name": "com.secondlook", "sha256_cert_fingerprints": ["04:73:91:FF:AE:04:8B:C8:7E:1C:8C:77:D5:CB:7A:0D:E9:D1:AC:8D:7A:0A:D0:18:3F:4C:DC:93:06:F8:86:59"] }
+}]

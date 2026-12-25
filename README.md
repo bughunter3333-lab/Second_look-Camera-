@@ -33,3 +33,7 @@ The browser test in `test/e2e.mjs` also needs Playwright and ffmpeg.
 ## Credits
 
 The subject finder is the small version of [U2-Net](https://github.com/xuebinqin/U-2-Net), run with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime). It is downloaded once, on first use. The Figtree font is under the SIL Open Font License (`static/figtree-LICENSE.txt`).
+
+## Android app
+
+`android/` wraps the live site as an Android app (`com.secondlook`) with a Trusted Web Activity. To build it, set `ANDROID_HOME`, set `SECOND_LOOK_KEYS` to the private folder that holds the signing key, then run `gradle bundleRelease` inside `android/`. The signing key must never be added to this repo. `static/.well-known/assetlinks.json` lists the certificates that may open the site full screen; add Google Play's app signing fingerprint there after the first upload.

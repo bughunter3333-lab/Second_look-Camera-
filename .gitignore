@@ -5,3 +5,10 @@ node_modules/
 .env*
 .anchor/
 .upload/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+signing.properties

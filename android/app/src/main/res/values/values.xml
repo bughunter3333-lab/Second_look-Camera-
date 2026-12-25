@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Second Look</string>
+    <string name="launch_url" translatable="false">https://secondlook-camera.vercel.app/</string>
+    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://secondlook-camera.vercel.app\" } }]</string>
+    <color name="body">#D9D6CD</color>
+    <color name="red">#D8452C</color>
+    <style name="Theme.Launch" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/body</item><item name="android:statusBarColor">@color/body</item></style>
+</resources>
