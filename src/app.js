@@ -126,6 +126,7 @@ async function camera() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (stream) stop(); } else if (wantCam && !stream && $('edit').hidden) camera(); });
 $('cam').onclick = camera; $('practice').onclick = () => open('still', scene); $('pick').onclick = () => $('file').click(); $('change').onclick = () => { menu(false); home(); };
 const menu = on => { $('menu').hidden = !on; $('more').setAttribute('aria-expanded', on); }; $('more').onclick = () => menu($('menu').hidden); cv.addEventListener('pointerdown', () => menu(false));
+if (!document.querySelector('link[rel=manifest]')) $('privacy').hidden = true;
 $('snap').onclick = () => { autoSnap = !autoSnap; lined = performance.now(); $('snap').setAttribute('aria-pressed', autoSnap); };
 $('torch').onclick = async () => { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !torch }] }); torch = !torch; $('torch').setAttribute('aria-pressed', torch); } catch { $('torch').hidden = true; } };
 $('file').onchange = async e => {
