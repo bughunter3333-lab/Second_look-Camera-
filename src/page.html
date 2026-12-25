@@ -5,9 +5,11 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap">
 <style>/*CSS*/</style></head><body>
 <main class="app">
-<header><h1>Second Look</h1><button id="auto" aria-pressed="true" hidden>Auto</button><button id="grid" aria-pressed="true" hidden>Grid</button><button id="level" aria-pressed="false" hidden>Level</button><button id="change" hidden>Change</button><claude-share></claude-share></header>
+<header><h1>Second Look</h1><button id="auto" aria-pressed="true" hidden>Auto</button><button id="more" aria-expanded="false" aria-controls="menu" hidden>Options</button><claude-share></claude-share></header>
+<div id="menu" hidden><button id="snap" aria-pressed="false">Take it for me when lined up</button><button id="grid" aria-pressed="true">Grid lines</button><button id="level" aria-pressed="false">Level</button><button id="torch" aria-pressed="false">Light on</button><button id="change">Camera or photo</button></div>
 <div id="shoot" class="dark">
  <div class="finder"><div class="glass"><canvas id="view" aria-label="Viewfinder. Drag to draw a frame."></canvas>
+  <div id="tip" role="status" hidden></div>
   <div class="start" id="start"><p>Point at anything. It finds the shot, you line it up.</p>
    <button class="big" id="cam">Start camera</button>
    <div class="row"><button class="pale" id="practice">Practice scene</button><button class="pale" id="pick">Use a photo</button></div>
@@ -19,8 +21,10 @@
 </div>
 <div id="edit" class="dark" hidden>
  <div class="print"><canvas id="out" aria-label="Your photo"></canvas><img id="held" alt="Your finished photo" hidden></div>
- <div class="looks" id="looks" role="group" aria-label="Film looks"></div>
- <div class="dials"><label for="strength">Strength<input id="strength" type="range" min="0" max="100" value="85"></label><label for="grain">Grain<input id="grain" type="range" min="0" max="100" value="40"></label><label for="leak">Light leak<input id="leak" type="range" min="0" max="100" value="0"></label></div>
+ <div class="tabs" role="group" aria-label="Edit"><button id="tabfix" aria-pressed="true">Fix</button><button id="tablook" aria-pressed="false">Film looks</button></div>
+ <div class="dials" id="fix"><label for="autofix">Auto light<input id="autofix" type="range" min="0" max="100" value="60"></label><label for="bright">Brightness<input id="bright" type="range" min="-50" max="50" value="0"></label><label for="warm">Warmth<input id="warm" type="range" min="-50" max="50" value="0"></label><label for="sharp">Sharpness<input id="sharp" type="range" min="0" max="100" value="30"></label><label for="turn">Straighten<input id="turn" type="range" min="-100" max="100" value="0"></label></div>
+ <div id="film" hidden><div class="looks" id="looks" role="group" aria-label="Film looks"></div>
+ <div class="dials"><label for="strength">Strength<input id="strength" type="range" min="0" max="100" value="85"></label><label for="grain">Grain<input id="grain" type="range" min="0" max="100" value="20"></label><label for="leak">Light leak<input id="leak" type="range" min="0" max="100" value="0"></label></div></div>
  <p id="note" role="status"></p>
  <div class="end"><button class="key" id="back">Back</button><button class="key" id="share" hidden>Share</button><button class="big" id="save">Save photo</button></div>
 </div>

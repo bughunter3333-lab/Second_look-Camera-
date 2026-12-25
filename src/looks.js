@@ -25,12 +25,11 @@ export function applyLook(px, w, h, id, o = {}) {
       const glow = ((G[y0 * gw + x0] * (1 - u) + G[y0 * gw + x1] * u) * (1 - v) + (G[y1 * gw + x0] * (1 - u) + G[y1 * gw + x1] * u) * v) * L.h * 70 * (1 - t * .7);
       const n = noise[ny + ((x / gs | 0) & 255)] * grain * (1 - Math.abs(t - .45));
       let q = 0; if (leak) { const a = side ? 1 - x / w : x / w, b = y / h - ly; q = leak * Math.exp(-(a * a * 14 + b * b * 9)); }
-      const tint = [glow, glow * .28, glow * .08], hot = [255, 118, 40], src = [R, Gr, B];
-      for (let c = 0; c < 3; c++) {
-        let z = lum + (src[c] - lum) * L.s; z = curve[z < 0 ? 0 : z > 255 ? 255 : z | 0] + L.lo[c] * (1 - t) + L.hi[c] * t + tint[c] + n;
-        if (q) z = 255 - (255 - Math.min(255, Math.max(0, z))) * (1 - q * hot[c] / 255);
-        px[i + c] = src[c] + (z - src[c]) * Math.min(1, k);
-      }
+      let z, add = 1 - t; const mix = k < 1 ? k : 1;
+      const leakTo = (v, hot) => q ? 255 - (255 - (v < 0 ? 0 : v > 255 ? 255 : v)) * (1 - q * hot / 255) : v;
+      z = lum + (R - lum) * L.s; z = leakTo(curve[z < 0 ? 0 : z > 255 ? 255 : z | 0] + L.lo[0] * add + L.hi[0] * t + glow + n, 255); px[i] = R + (z - R) * mix;
+      z = lum + (Gr - lum) * L.s; z = leakTo(curve[z < 0 ? 0 : z > 255 ? 255 : z | 0] + L.lo[1] * add + L.hi[1] * t + glow * .28 + n, 118); px[i + 1] = Gr + (z - Gr) * mix;
+      z = lum + (B - lum) * L.s; z = leakTo(curve[z < 0 ? 0 : z > 255 ? 255 : z | 0] + L.lo[2] * add + L.hi[2] * t + glow * .08 + n, 40); px[i + 2] = B + (z - B) * mix;
     }
   }
   return px;

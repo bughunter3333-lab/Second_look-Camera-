@@ -1,10 +1,11 @@
-import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { LOOKS, applyLook } from './looks.js'; import { drawScene } from './scene.js';
+import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { drawScene } from './scene.js';
 const $ = i => document.getElementById(i), cv = $('view'), ctx = cv.getContext('2d'), video = $('video');
 const AW = 144, AH = 192, an = document.createElement('canvas'); an.width = AW; an.height = AH; const actx = an.getContext('2d', { willReadFrequently: true });
 const scene = drawScene(document.createElement('canvas'));
 let mode = 'start', src = scene, stream = null, box = null, tracker = null, draft = null, was = false, fitOn = false, lastT = -1, lastA = 0, wait = null, first = false, idea = 0, tilt = null, showLevel = false, grid = true, wantCam = false, caps = null;
 let auto = true, byHand = false, hush = false, prevG = null, still = 0, rest = 0, looking = 0, away = 0;
 let view = { cx: .5, cy: .5, z: 1 };
+let busy = false, autoSnap = false, lined = 0, tapAt = null, tipT = 0, torch = false;
 const HOME = { cx: .5, cy: .5, z: 1 };
 
 const size = () => src === video ? [video.videoWidth, video.videoHeight] : [src.width, src.height];
@@ -40,6 +41,7 @@ function follow(g) { if (!wait?.track) return; const r = wait.track.update(g); w
 function lookFor(t) {
   if (wait || (!hush && getting())) return;
   const g = grey(); let m = 0; if (prevG) { for (let i = 0; i < g.length; i += 5) m += Math.abs(g[i] - prevG[i]); m /= g.length / 5; } else m = 99; prevG = g;
+  light(g, t);
   if (hush) { if (m > 14 && m < 99) { hush = false; say(idle()); } return; }
   if (t < rest) return; looking ||= t; still = m < 8 ? still + 1 : 0;
   if (still < 3 && t - looking < 2500) return;
@@ -55,7 +57,7 @@ function frame(t) {
   if (mode === 'cam' && auto && !box && !draft && !pts.size && t - lastA > (wait ? 38 : 120) && video.currentTime !== lastT) { lastA = t; lastT = video.currentTime; if (wait) follow(grey()); else lookFor(t); }
   if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
   if (tracker && t - lastA > 38 && video.currentTime !== lastT) {
-    lastA = t; lastT = video.currentTime; const now = grey(), r = tracker.update(now); if (wait) follow(now);
+    lastA = t; lastT = video.currentTime; const now = grey(), r = tracker.update(now); if (wait) follow(now); light(now, t);
     if (r.lost) { const hand = byHand; clear(hand || !auto ? 'Lost sight of it.' + (auto ? '' : ' Draw the frame again.') : ''); rest = t + (hand ? 1500 : 500); }
     else {
       box = r.box; const gone = auto && !byHand && (Math.abs(box.cx - .5) > .8 || Math.abs(box.cy - .5) > .8 || box.s > 2);
@@ -69,9 +71,10 @@ function frame(t) {
   paint(ctx, W, H, view);
   if (grid && mode !== 'start') { ctx.fillStyle = '#ffffff66'; for (const q of [1 / 3, 2 / 3]) { ctx.fillRect(W * q, 0, d, H); ctx.fillRect(0, H * q, W, d); } }
   if (showLevel && tilt !== null && mode === 'cam') { const ok = Math.abs(tilt) < 1.2; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-tilt * Math.PI / 180); ctx.fillStyle = ok ? '#4ee08a' : '#fff'; ctx.fillRect(-W * .2, -d, W * .4, 2 * d); ctx.restore(); }
+  if (tapAt && t - tapAt.t < 1200) { const q = 1 + .5 * Math.max(0, 1 - (t - tapAt.t) / 250); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * d; ctx.beginPath(); ctx.arc(tapAt.x * W, tapAt.y * H, 30 * d * q, 0, 7); ctx.stroke(); }
   const b = draft || (box && toScreen(box)) || (mode === 'start' && { cx: .775, cy: .455, s: .33 });
   if (!b) return;
-  const g = guide(b, was); if (!draft && box) { was = g.aligned; say(g.aligned ? 'Lined up. Take it.' : WORDS[mode][g.move], g.aligned); }
+  const g = guide(b, was); if (!draft && box) { if (g.aligned && !was) { lined = t; if (mode === 'cam') focusOn(.5, .5, false); } was = g.aligned; if (!busy) say(g.aligned ? (autoSnap ? 'Lined up. Hold still…' : 'Lined up. Take it.') : WORDS[mode][g.move], g.aligned); if (autoSnap && g.aligned && mode === 'cam' && !busy && t - lined > 900) $('shut').onclick(); }
   const lw = 3.5 * d, x = (b.cx - b.s / 2) * W, y = (b.cy - b.s / 2) * H, bw = b.s * W, bh = b.s * H, m = lw * 1.2, ok = box && !draft && g.aligned;
   const X = ok ? m : x, Y = ok ? m : y, BW = ok ? W - 2 * m : bw, BH = ok ? H - 2 * m : bh;
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.roundRect(X, Y, BW, BH, 10 * d); ctx.fillStyle = mode === 'start' ? '#0000' : '#0004'; ctx.fill('evenodd');
@@ -94,12 +97,20 @@ cv.onpointermove = e => {
   const dx = p[0] - from[0], dy = p[1] - from[1], s = Math.max(Math.abs(dx), Math.abs(dy)); if (s < .03) return;
   draft = clampBox({ cx: from[0] + Math.sign(dx || 1) * s / 2, cy: from[1] + Math.sign(dy || 1) * s / 2, s }); say('Let go to lock the frame');
 };
-cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); pinch = null; if (draft && e.type === 'pointerup') { const b = draft; draft = null; lock(toBase(b), true); } else if (draft) { draft = null; say(idle()); } from = null; };
+cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); pinch = null; if (draft && e.type === 'pointerup') { const b = draft; draft = null; lock(toBase(b), true); } else if (draft) { draft = null; say(idle()); } else if (from && e.type === 'pointerup' && mode === 'cam') { tapAt = { x: from[0], y: from[1], t: performance.now() }; focusOn(from[0], from[1], true); } from = null; };
 cv.addEventListener('wheel', e => { if (mode === 'still') { e.preventDefault(); zoomBy(Math.exp(-e.deltaY / 500)); } }, { passive: false });
 
-function open(m, s) { mode = m; src = s; view = { ...HOME }; finder.start(); $('start').hidden = true; $('change').hidden = $('grid').hidden = $('auto').hidden = false; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; hush = false; clear(); first = m === 'still' && auto; }
+function open(m, s) { mode = m; src = s; view = { ...HOME }; finder.start(); $('start').hidden = true; $('more').hidden = $('auto').hidden = false; $('snap').hidden = m !== 'cam'; $('torch').hidden = m !== 'cam' || !caps?.torch; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; hush = false; clear(); first = m === 'still' && auto; }
+// Asks the phone to focus and set exposure at a point of the view, where the browser allows it.
+let refocus = 0;
+async function focusOn(x, y, hold) {
+  if (!stream || !caps?.focusMode && !caps?.exposureMode) return; const tr = stream.getVideoTracks()[0], [sx, sy, sw, sh] = rect(view), [w, h] = size(), set = {}, p = { x: Math.min(1, Math.max(0, (sx + x * sw) / w)), y: Math.min(1, Math.max(0, (sy + y * sh) / h)) };
+  if (navigator.mediaDevices.getSupportedConstraints().pointsOfInterest) set.pointsOfInterest = [p]; if (hold && caps.focusMode?.includes('single-shot')) set.focusMode = 'single-shot'; else if (caps.focusMode?.includes('continuous')) set.focusMode = 'continuous'; if (caps.exposureMode?.includes('continuous')) set.exposureMode = 'continuous';
+  clearTimeout(refocus); try { await tr.applyConstraints({ advanced: [set] }); } catch {} if (hold) refocus = setTimeout(() => { if (caps?.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 5000);
+}
+function light(g, t) { if (t - tipT < 700) return; tipT = t; const s = lightTip(g); $('tip').textContent = s; $('tip').hidden = !s; }
 function stop() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-function home(why) { stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('change').hidden = $('grid').hidden = $('auto').hidden = $('level').hidden = true; $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
+function home(why) { stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
 async function camera() {
   $('cam').disabled = true; $('cam').textContent = 'Starting…';
   try {
@@ -113,7 +124,10 @@ async function camera() {
   $('cam').disabled = false; $('cam').textContent = 'Start camera';
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (stream) stop(); } else if (wantCam && !stream && $('edit').hidden) camera(); });
-$('cam').onclick = camera; $('practice').onclick = () => open('still', scene); $('pick').onclick = () => $('file').click(); $('change').onclick = () => home();
+$('cam').onclick = camera; $('practice').onclick = () => open('still', scene); $('pick').onclick = () => $('file').click(); $('change').onclick = () => { menu(false); home(); };
+const menu = on => { $('menu').hidden = !on; $('more').setAttribute('aria-expanded', on); }; $('more').onclick = () => menu($('menu').hidden); cv.addEventListener('pointerdown', () => menu(false));
+$('snap').onclick = () => { autoSnap = !autoSnap; lined = performance.now(); $('snap').setAttribute('aria-pressed', autoSnap); };
+$('torch').onclick = async () => { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !torch }] }); torch = !torch; $('torch').setAttribute('aria-pressed', torch); } catch { $('torch').hidden = true; } };
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const im = new Image(), u = URL.createObjectURL(f);
@@ -147,26 +161,58 @@ $('level').onclick = async () => {
 };
 
 // Darkroom
-let shot = null, look = 'tea', seed = 1, dl = null, busy = 0;
+let shot = null, look = 'none', seed = 1, dl = null;
 Promise.resolve(self.claude?.use?.('downloads')).then(d => dl = d, () => {});
 const opts = () => ({ strength: $('strength').value / 100, grain: $('grain').value / 100, leak: $('leak').value / 100, seed });
-function develop(w, id, o) { const c = document.createElement('canvas'); c.width = Math.min(w, shot.width); c.height = Math.round(c.width * shot.height / shot.width); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(shot, 0, 0, c.width, c.height); if (id !== 'none') { const d = g.getImageData(0, 0, c.width, c.height); applyLook(d.data, c.width, c.height, id, o); g.putImageData(d, 0, 0); } return c; }
-function preview() { cancelAnimationFrame(busy); busy = requestAnimationFrame(() => { const c = develop(720, look, opts()), o = $('out'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); o.hidden = false; $('held').hidden = true; }); }
-$('shut').onclick = () => {
-  const [, , sw] = rect(view); if (!sw || !size()[0]) return;
-  shot = document.createElement('canvas'); shot.width = Math.round(Math.min(2400, sw)); shot.height = Math.round(shot.width / .75); const g = shot.getContext('2d'); g.imageSmoothingQuality = 'high'; paint(g, shot.width, shot.height, view);
-  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('grid').hidden = $('change').hidden = $('auto').hidden = $('level').hidden = true;
-  $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : '';
-  const L = $('looks'); L.textContent = ''; for (const l of [{ id: 'none', name: 'No look' }, ...LOOKS]) { const b = document.createElement('button'); b.append(develop(152, l.id, { strength: .85, grain: .2 }), l.name); b.setAttribute('aria-pressed', l.id === look); b.onclick = () => { look = l.id; for (const q of L.children) q.setAttribute('aria-pressed', q === b); preview(); }; L.append(b); }
+const fixes = () => ({ auto: $('autofix').value / 100, bright: $('bright').value / 50, warm: $('warm').value / 50, sharp: $('sharp').value / 100, turn: $('turn').value / 10 });
+function develop(w, id, o, f = fixes()) {
+  const c = document.createElement('canvas'); c.width = Math.min(w, shot.width); c.height = Math.round(c.width * shot.height / shot.width); const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, a = f.turn * Math.PI / 180, z = Math.cos(a) + Math.abs(Math.sin(a)) * H / W; g.imageSmoothingQuality = 'high';
+  if (a) { g.translate(W / 2, H / 2); g.rotate(a); g.scale(z, z); g.translate(-W / 2, -H / 2); } g.drawImage(shot, 0, 0, W, H); g.setTransform(1, 0, 0, 1, 0, 0);
+  if (id !== 'raw') { const d = g.getImageData(0, 0, W, H); enhance(d.data, W, H, f); if (id !== 'none') applyLook(d.data, W, H, id, o); g.putImageData(d, 0, 0); } return c;
+}
+let raf = 0, compare = false; function preview() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const c = compare ? develop(800, 'raw', {}, { turn: fixes().turn }) : develop(800, look, opts()), o = $('out'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); o.hidden = false; $('held').hidden = true; }); }
+$('out').onpointerdown = () => { compare = true; preview(); }; $('out').onpointerup = $('out').onpointercancel = $('out').onpointerleave = () => { if (compare) { compare = false; preview(); } }; $('out').oncontextmenu = e => e.preventDefault();
+function thumbs() { const f = { auto: .6 }; for (const b of $('looks').children) { const c = b.firstChild, s = develop(152, b.dataset.id, { strength: .85, grain: .1 }, f); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); } }
+
+// Taking the picture. A quick burst is always taken; then the phone's own full-size photo if the browser can. The better one is kept.
+const greyOf = (c, w, h) => { const t = document.createElement('canvas'); t.width = w; t.height = h; const g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h); const p = g.getImageData(0, 0, w, h).data, o = new Float32Array(w * h); for (let i = 0; i < o.length; i++) o[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2]; return o; };
+const crop = (v, w) => { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w / .75); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; paint(g, c.width, c.height, v); return c; };
+const nextFrame = () => new Promise(r => { const s = video.currentTime, t0 = performance.now(), go = () => video.currentTime !== s || performance.now() - t0 > 180 ? r() : requestAnimationFrame(go); requestAnimationFrame(go); });
+const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
+async function burst(v) { const w = Math.round(Math.min(1800, rect(v)[2])), F = []; for (let i = 0; i < 5; i++) { F.push(crop(v, w)); if (i < 4) await nextFrame(); } return F; }
+async function stack(F) {
+  const gw = 360, gh = 480, G = F.map(c => greyOf(c, gw, gh)), S = G.map(g => sharpness(g, gw, gh)), best = S.indexOf(Math.max(...S)), W = F[0].width, H = F[0].height, px = [F[best].getContext('2d').getImageData(0, 0, W, H).data], t = document.createElement('canvas'); t.width = W; t.height = H; const g = t.getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < F.length; i++) { if (i === best || S[i] < S[best] * .45) continue; const m = align(G[best], G[i], gw, gh); if (!m) continue; await new Promise(r => setTimeout(r)); const [a, b, c, d, e, f] = enlarge(m, W / gw), D = a * d - b * c; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(d / D, -c / D, -b / D, a / D, (b * f - d * e) / D, (c * e - a * f) / D); g.drawImage(F[i], 0, 0); px.push(g.getImageData(0, 0, W, H).data); }
+  if (px.length > 1) { const c = F[best].getContext('2d'); c.putImageData(new ImageData(merge(px), W, H), 0, 0); } return { canvas: F[best], frames: px.length };
+}
+async function fullPhoto(v, ref) {
+  const tr = stream.getVideoTracks()[0]; if (!('ImageCapture' in self) || tr.readyState !== 'live') return null;
+  const blob = await limit(new ImageCapture(tr).takePhoto(), 4000), im = await createImageBitmap(blob, { imageOrientation: 'from-image' }), pw = 300, ph = Math.round(300 * im.height / im.width), r = locate(ref, AW, AH, greyOf(im, pw, ph), pw, ph);
+  if (!r || r.score < .8) { im.close(); return null; } const x = (r.x + (v.cx - .5 / v.z) * r.w) * im.width, y = (r.y + (v.cy - .5 / v.z) * r.h) * im.height, w = r.w / v.z * im.width, h = r.h / v.z * im.height;
+  if (w < Math.min(1800, rect(v)[2]) * 1.15) { im.close(); return null; } const c = document.createElement('canvas'); c.width = Math.round(Math.min(3000, w)); c.height = Math.round(c.width / .75); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, x, y, w, h, 0, 0, c.width, c.height); im.close(); return c;
+}
+$('shut').onclick = async () => {
+  const [, , sw] = rect(view); if (busy || !sw || !size()[0]) return; busy = true; menu(false); $('shoot').classList.add('busy'); const v = { ...view }; let info = '';
+  try {
+    if (mode === 'cam') {
+      say('Hold still…'); const F = await burst(v), ref = Float32Array.from(grey()); let full = null; try { full = await fullPhoto(v, ref); } catch {}
+      if (full) shot = full; else { say('Finishing…'); const r = await stack(F); shot = r.canvas; if (r.frames > 2) info = `${r.frames} frames combined for less noise.`; }
+    } else shot = crop(v, Math.round(Math.min(3000, sw)));
+  } catch { shot = crop(v, Math.round(Math.min(1800, sw))); }
+  busy = false; $('shoot').classList.remove('busy'); if (mode === 'start') return;
+  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('more').hidden = $('auto').hidden = $('tip').hidden = true; for (const i of ['bright', 'warm', 'turn']) $(i).value = 0;
+  $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : `${(shot.width * shot.height / 1e6).toFixed(1)} megapixels. ${info || 'Press the photo to compare.'}`;
+  const L = $('looks'); L.textContent = ''; for (const l of [{ id: 'none', name: 'No look' }, ...LOOKS]) { const b = document.createElement('button'); b.dataset.id = l.id; b.append(document.createElement('canvas'), l.name); b.setAttribute('aria-pressed', l.id === look); b.onclick = () => { look = l.id; for (const q of L.children) q.setAttribute('aria-pressed', q === b); preview(); }; L.append(b); } setTimeout(thumbs, 60);
   preview();
 };
-for (const i of ['strength', 'grain', 'leak']) $(i).oninput = preview;
-$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('grid').hidden = $('change').hidden = $('auto').hidden = false; hush = false; view = { ...HOME }; $('level').hidden = mode !== 'cam' || !('DeviceMotionEvent' in window); clear(); first = mode === 'still' && auto; if (wantCam && !stream) camera(); };
+for (const i of ['strength', 'grain', 'leak', 'autofix', 'bright', 'warm', 'sharp', 'turn']) $(i).oninput = preview;
+const tab = film => { $('film').hidden = !film; $('fix').hidden = film; $('tabfix').setAttribute('aria-pressed', !film); $('tablook').setAttribute('aria-pressed', film); }; $('tabfix').onclick = () => tab(false); $('tablook').onclick = () => tab(true);
+$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('more').hidden = $('auto').hidden = false; hush = false; view = { ...HOME }; clear(); first = mode === 'still' && auto; if (wantCam && !stream) camera(); };
 let made = null; // last finished photo, kept so a second tap on Share is instant
 async function finish() {
-  const key = JSON.stringify([look, opts()]); if (made?.key === key && made.shot === shot) return made.file;
+  const key = JSON.stringify([look, opts(), fixes()]); if (made?.key === key && made.shot === shot) return made.file;
   await new Promise(r => setTimeout(r, 30));
-  const blob = await new Promise((r, no) => develop(9999, look, opts()).toBlob(b => b ? r(b) : no(new Error('encode')), 'image/jpeg', .93)), n = new Date(), p = v => String(v).padStart(2, '0');
+  const blob = await new Promise((r, no) => develop(9999, look, opts()).toBlob(b => b ? r(b) : no(new Error('encode')), 'image/jpeg', .95)), n = new Date(), p = v => String(v).padStart(2, '0');
   const file = new File([blob], `second-look-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.jpg`, { type: 'image/jpeg' });
   made = { key, shot, file }; return file;
 }

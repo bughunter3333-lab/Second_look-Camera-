@@ -8,10 +8,10 @@ let b = await chromium.launch(), p = await go(b); await p.waitForTimeout(300); a
 writeFileSync(T + '/pan.png', Buffer.from((await p.evaluate(src => { const f = new Function(src + ';return drawScene(document.createElement("canvas")).toDataURL()'); return f(); }, readFileSync('src/scene.js', 'utf8').replace('export ', ''))).split(',')[1], 'base64'));
 await p.click('#practice'); await p.waitForFunction(() => document.getElementById('find').textContent === 'Next shot'); assert.equal(await p.textContent('#find'), 'Next shot'); await p.click('#clear'); await drag(p, [.62, .3], [.92, .6]); await p.waitForTimeout(200); await p.screenshot({ path: T + '/2lock.png' }); assert.match(await p.textContent('#say'), /Drag the photo left/);
 await p.click('#zoom button'); await p.waitForTimeout(900); assert.match(await p.textContent('#say'), /Lined up/); await p.screenshot({ path: T + '/3fit.png' });
-await p.click('#shut'); await p.waitForTimeout(700); await p.screenshot({ path: T + '/4edit.png' });
+await p.click('#shut'); await p.waitForSelector('#save'); await p.waitForTimeout(700); await p.screenshot({ path: T + '/4edit.png' });
 const [d] = await Promise.all([p.waitForEvent('download'), p.click('#save')]); await d.saveAs(T + '/saved.jpg'); console.log('saved', d.suggestedFilename());
 await p.click('#back'); await p.waitForTimeout(200); await p.screenshot({ path: T + '/5find.png' });
-await p.click('#change'); await p.click('#cam'); await p.waitForTimeout(400); console.log('no camera:', await p.textContent('#why')); 
+await p.click('#more'); await p.click('#change'); await p.click('#cam'); await p.waitForTimeout(400); console.log('no camera:', await p.textContent('#why')); 
 await p.setViewportSize({ width: 360, height: 600 }); await p.waitForTimeout(200); await p.screenshot({ path: T + '/6small.png' }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 360));
 await b.close();
 // Moving fake camera: pans right across a still, so the locked frame must slide left
@@ -22,5 +22,5 @@ await p.waitForTimeout(6500); console.log('after turning away:', await p.textCon
 await p.click('#clear'); await p.waitForTimeout(900); assert.match(await p.textContent('#say'), /Cleared|Looking|Turn|Tilt|Step|Lined/); await p.click('#auto'); if (await p.isEnabled('#clear')) await p.click('#clear'); await p.waitForTimeout(600); assert.match(await p.textContent('#say'), /Drag a frame/);
 await drag(p, [.55, .3], [.88, .63]);
 const log = []; for (let i = 0; i < 9; i++) { await p.waitForTimeout(600); log.push(await p.textContent('#say')); if (i % 4 === 0) await p.screenshot({ path: `${T}/cam${i}.png` }); } console.log(log.join(' | '));
-await p.click('#shut'); await p.waitForTimeout(400); assert.ok(await p.isVisible('#save')); await b.close();
+await p.click('#shut'); await p.waitForSelector('#save', { timeout: 15000 }); await b.close();
 assert.deepEqual(errs, []); console.log('ok'); s.close();

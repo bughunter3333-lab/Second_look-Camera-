@@ -18,8 +18,15 @@ WHAT IT DOES
 • Lets you draw your own frame if you prefer
 • Works on photos you already have
 
+BETTER QUALITY PHOTOS
+• Uses your phone's full photo resolution where the browser allows it
+• Otherwise combines several frames to cut noise
+• Balances light and colour automatically, and you control how much
+• Warns you when a scene is too dark or the light is behind your subject
+• Can take the picture for you once it is lined up
+
 FINISH IT YOUR WAY
-Six film looks, each with adjustable strength, grain and light leak. Save the photo or share it straight away.
+Brightness, warmth, sharpness and straightening. Six film looks, each with adjustable strength, grain and light leak. Save the photo or share it straight away.
 
 PRIVATE BY DESIGN
 The subject finder runs on your phone. Your photos and camera view are never uploaded. There is no account and there are no ads.

@@ -4,6 +4,8 @@ A camera web app that helps you line up a better photo. Point it at something an
 
 - Follows the frame with its own motion tracker, on the phone
 - Finds the main subject with a small AI model that runs on the phone, and frames it by itself. You can also draw your own
+- Takes full-size photos where the browser allows it, and otherwise lines up and merges a burst of frames to cut noise
+- Balances light, colour and sharpness, with sliders to adjust it
 - Six film looks with grain and light leaks
 - Installs to the home screen and opens offline
 - No accounts, no uploads
