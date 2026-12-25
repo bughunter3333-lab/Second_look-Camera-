@@ -8,5 +8,8 @@ const html = page.replace(/<link rel="stylesheet"[^>]*>\n<style>.*?<\/style>/s, 
   .replace(/<meta name="claude:search"[^>]*>/, '<meta name="description" content="Finds the shot, helps you line it up, and adds a film look.">').replace('<claude-share></claude-share>', '').replace(/<script>\{.*\}<\/script>/s, '<script type="module" src="app.js"></script>');
 const face = "@font-face{font-family:Figtree;src:url(figtree.woff2) format('woff2');font-weight:300 900;font-display:swap}\n";
 mkdirSync('site/ml', { recursive: true }); const O = 'node_modules/onnxruntime-web/dist/'; cpSync(O + 'ort.wasm.bundle.min.mjs', 'site/ml/ort.mjs'); cpSync(O + 'ort-wasm-simd-threaded.wasm', 'site/ml/ort.wasm'); cpSync('src/finder-worker.js', 'site/finder-worker.js');
+// The contact address comes from the host's settings, so it is not stored in the code.
+const mail = (process.env.CONTACT_EMAIL || '').trim(), okMail = /^[^\s@<>"'&]+@[^\s@<>"'&]+\.[a-z]{2,}$/i.test(mail); if (mail && !okMail) throw new Error('CONTACT_EMAIL is not a valid address');
+w('site/privacy.html', r('static/privacy.html', 'utf8').replace('<!--CONTACT-->', okMail ? `email <a href="mailto:${mail}">${mail}</a>` : 'open an issue on <a href="https://github.com/bughunter3333-lab/Second_look-Camera-/issues">our GitHub page</a>'));
 w('site/index.html', html); w('site/app.js', js); w('site/style.css', face + css);
 w('site/sw.js', r('src/sw.js', 'utf8').replace('BUILD', createHash('sha256').update(html + js + css + r('static/manifest.webmanifest') + r('src/finder-worker.js') + r('site/ml/ort.mjs')).digest('hex').slice(0, 10))); console.log('built');
