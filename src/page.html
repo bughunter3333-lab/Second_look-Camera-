@@ -6,10 +6,10 @@
 <style>/*CSS*/</style></head><body>
 <main class="app">
 <header><h1>Second Look</h1><button id="auto" aria-pressed="true" hidden>Auto</button><button id="more" aria-expanded="false" aria-controls="menu" hidden>Options</button><claude-share></claude-share></header>
-<div id="menu" hidden><button id="snap" aria-pressed="false">Take it for me when lined up</button><button id="grid" aria-pressed="true">Grid lines</button><button id="level" aria-pressed="false">Level</button><button id="torch" aria-pressed="false">Light on</button><button id="change">Camera or photo</button><a id="privacy" href="privacy.html">Privacy policy</a></div>
+<div id="menu" hidden><button id="snap" aria-pressed="false">Take it for me when lined up</button><button id="grid" aria-pressed="true">Grid lines</button><button id="level" aria-pressed="false">Level</button><button id="torch" aria-pressed="false">Light on</button><button id="check" aria-pressed="false">Camera check</button><button id="change">Camera or photo</button><a id="privacy" href="privacy.html">Privacy policy</a></div>
 <div id="shoot" class="dark">
  <div class="finder"><div class="glass"><video id="video" playsinline muted hidden></video><canvas id="view" aria-label="Viewfinder. Drag to draw a frame."></canvas>
-  <div id="tip" role="status" hidden></div>
+  <div id="tip" role="status" hidden></div><div id="diag" hidden></div>
   <div class="start" id="start"><p>Point at anything. It finds the shot, you line it up.</p>
    <button class="big" id="cam">Start camera</button>
    <div class="row"><button class="pale" id="practice">Practice scene</button><button class="pale" id="pick">Use a photo</button></div>

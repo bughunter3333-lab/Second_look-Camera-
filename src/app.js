@@ -22,7 +22,7 @@ function grab(v, from = shrinkView(v)) { actx.drawImage(from, 0, 0, AW, AH); ret
 function grey(p = grab(HOME)) { const o = new Uint8ClampedArray(AW * AH); for (let i = 0; i < o.length; i++) o[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2]; return o; }
 
 // A small copy of the live frame, read in the background where the browser allows it. The first one is checked against the page's own reading.
-let trusted = false, seeing = false;
+let trusted = false, seeing = false, seenT = -1, shown = 0, checking = false, checkAt = 0;
 async function readLive(full = false) {
   const own = trusted || eyes.off ? null : grey(), d = await eyes.look(video, rect(HOME), AW, AH, full);
   if (d && (!own || alike(own, d.g))) { trusted = true; return d; } if (d) eyes.quit();
@@ -30,8 +30,8 @@ async function readLive(full = false) {
 }
 // Uses one live frame: follows the marked shot, or looks for a new one. Dropped if things changed while it was being read.
 function useLive(g, t, who, job) {
-  if (mode !== 'cam' || tracker !== who || wait !== job) return;
-  if (!tracker) { if (wait) follow(g); else if (auto && !box && !draft && !pts.size) lookFor(g, t); return; }
+  if (mode !== 'cam') return; health(g, t); if (tracker !== who || wait !== job || waking) return;
+  if (!tracker) { if (wait) follow(g); else if (auto && !box && !draft && !pts.size) lookFor(g, t); else light(g, t); return; }
   const r = tracker.update(g); if (wait) follow(g); light(g, t);
   if (r.lost) { const hand = byHand; clear(hand || !auto ? 'Lost sight of it.' + (auto ? '' : ' Draw the frame again.') : ''); rest = t + (hand ? 1500 : 500); return; }
   box = r.box; const gone = auto && !byHand && (Math.abs(box.cx - .5) > .8 || Math.abs(box.cy - .5) > .8 || box.s > 2);
@@ -76,10 +76,11 @@ function frame(t) {
   const d = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * d), H = Math.round(cv.clientHeight * d); if (!W) return;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const gap = Math.min(150, Math.max(38, cost * 3)); // slower phones check fewer frames, so the view stays smooth
-  if (mode === 'cam' && !seeing && t - lastA > (tracker || wait ? gap : Math.max(120, gap)) && video.currentTime !== lastT && (tracker || (auto && !box && !draft && !pts.size))) {
+  if (mode === 'cam' && !seeing && !waking && t - lastA > (tracker || wait ? gap : auto ? Math.max(120, gap) : 1000) && video.currentTime !== lastT) {
     lastA = t; lastT = video.currentTime; seeing = true; const who = tracker, job = wait, t0 = performance.now(), asked = readLive(), spent = performance.now() - t0;
     asked.then(d => { const t1 = performance.now(); useLive(d.g, t, who, job); cost += (spent + performance.now() - t1 - cost) * .2; }).catch(() => {}).finally(() => { seeing = false; });
   }
+  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.2 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms`; } }
   if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
   if (fitOn && box) {
     const z = 1 / box.s, half = mode === 'cam' ? Math.min(.5, .5 / z) : 0, c = v => mode === 'cam' ? Math.min(1 - half, Math.max(half, v)) : v;
@@ -122,6 +123,8 @@ cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); pinch = nu
 cv.addEventListener('wheel', e => { if (mode === 'still') { e.preventDefault(); zoomBy(Math.exp(-e.deltaY / 500)); } }, { passive: false });
 
 function open(m, s) { mode = m; src = s; opened++; trusted = false; video.hidden = m !== 'cam'; view = { ...HOME }; finder.start(); $('start').hidden = true; $('more').hidden = $('auto').hidden = false; $('snap').hidden = m !== 'cam'; $('torch').hidden = m !== 'cam' || !caps?.torch; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; hush = false; clear(); first = m === 'still' && auto; }
+// Counts pictures that really arrive. The video's own clock keeps running even when the camera has frozen.
+const count = () => { shown++; video.requestVideoFrameCallback(count); }; video.requestVideoFrameCallback?.(count);
 // Asks the phone to focus and set exposure at a point of the view, where the browser allows it.
 let refocus = 0;
 async function focusOn(x, y, hold) {
@@ -132,13 +135,37 @@ async function focusOn(x, y, hold) {
 function light(g, t) { if (t - tipT < 700) return; tipT = t; const s = lightTip(g); $('tip').textContent = s; $('tip').hidden = !s; }
 function stop() { video.hidden = true; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
 function home(why) { stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
+// Some phones offer several back cameras, and some of those send a black or frozen picture in some sizes.
+// So the main one is asked for by name, and if no real picture arrives the next setting in PLANS is tried.
+const PLANS = [[1920, 1440], [1280, 720], [3840, 2160]]; let plan = 0, backs = [], waking = false, sawLight = false, darkAt = 0, movedAt = 0, frameAt = 0, bright = 0;
+const camSize = ([w, h]) => ({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }), ask = v => navigator.mediaDevices.getUserMedia({ audio: false, video: v }), camLabel = () => stream?.getVideoTracks()[0]?.label || '';
+async function getCamera(n) {
+  const size = camSize(PLANS[n] || PLANS[1]), other = n >= PLANS.length ? backs[n - PLANS.length + 1] : null; if (other) return ask({ ...size, deviceId: { exact: other.deviceId } });
+  let s = await ask({ ...size, facingMode: { ideal: 'environment' } });
+  try {
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label)), num = d => +(d.label.match(/camera2? (\d+)/i)?.[1] ?? 99);
+    backs = list.sort((a, b) => num(a) - num(b)); const now = s.getVideoTracks()[0].getSettings().deviceId;
+    if (backs.length && num(backs[0]) < 99 && now !== backs[0].deviceId) { s.getTracks().forEach(t => t.stop()); s = null; s = await ask({ ...size, deviceId: { exact: backs[0].deviceId } }); }
+  } catch { s ||= await ask({ ...size, facingMode: { ideal: 'environment' } }); }
+  return s;
+}
+async function startStream(n) {
+  stream = await getCamera(n); video.srcObject = stream; video.hidden = false; await limit(video.play(), 6000).catch(e => { if (e.message !== 'slow') throw e; }); caps = stream.getVideoTracks()[0].getCapabilities?.() || null;
+  stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); sawLight = false; darkAt = 0; movedAt = frameAt = performance.now();
+}
+async function wake() {
+  if (waking || busy || !stream) return; if (plan > PLANS.length + Math.max(0, backs.length - 1)) return; waking = true; plan++; eyes.quit(); const last = plan >= PLANS.length + Math.max(0, backs.length - 1);
+  clear('No picture from the camera. Trying another way…'); stop();
+  try { await startStream(last ? 0 : plan); if (!wantCam || document.hidden) stop(); else { opened++; clear(last ? 'The camera is sending a black picture. Is something covering it?' : ''); if (last) plan = 99; } } catch { if (!last) { waking = false; try { stream = await ask({ facingMode: { ideal: 'environment' } }); video.srcObject = stream; video.hidden = false; await limit(video.play(), 6000); movedAt = performance.now(); } catch { home('The camera could not start. Close other apps that use it and try again.'); } } else home('The camera could not start. Close other apps that use it and try again.'); }
+  waking = false;
+}
+// Checks each small copy: a picture that has never been anything but black means the camera needs another setting.
+function health(g, t) { let m = 0; for (let i = 0; i < g.length; i += 7) m += g[i]; bright = m / (g.length / 7); if (bright > 6) { sawLight = true; darkAt = 0; } else if (!sawLight) { darkAt ||= t; if (t - darkAt > 2500) wake(); } }
 async function camera() {
   $('cam').disabled = true; $('cam').textContent = 'Starting…';
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw { name: 'Unsupported' };
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } });
-    video.srcObject = stream; await video.play(); caps = stream.getVideoTracks()[0].getCapabilities?.() || null; wantCam = true;
-    stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); open('cam', video);
+    if (plan > 90) plan = 0; await startStream(plan); wantCam = true; open('cam', video);
   } catch (e) {
     home(e.name === 'NotFoundError' ? 'No camera found here. Try the practice scene or a photo.' : e.name === 'NotReadableError' ? 'Another app is using the camera. Close it and try again.' : self === top ? 'Camera access is off. Allow it for this site in your browser settings, then tap Start camera again.' : 'The camera is not available here. If you are in the Claude app, open this page in Safari or Chrome. If you just allowed it, tap Start camera again.');
   }
@@ -156,6 +183,7 @@ $('file').onchange = async e => {
   try { im.src = u; await im.decode(); const k = Math.min(1, 4000 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); open('still', c); }
   catch { home('That file could not be opened as a photo. Try a JPEG or PNG.'); } URL.revokeObjectURL(u);
 };
+$('check').onclick = () => { checking = !checking; $('check').setAttribute('aria-pressed', checking); $('diag').hidden = !checking; };
 $('grid').onclick = () => { grid = !grid; $('grid').setAttribute('aria-pressed', grid); };
 $('clear').onclick = () => { hush = true; clear(); };
 $('auto').onclick = () => { auto = !auto; hush = false; $('auto').setAttribute('aria-pressed', auto); if (!box) { clear(); first = auto && mode === 'still'; } };
