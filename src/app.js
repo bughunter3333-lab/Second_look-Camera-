@@ -7,7 +7,8 @@ let auto = true, byHand = false, hush = false, prevG = null, still = 0, rest = 0
 let view = { cx: .5, cy: .5, z: 1 };
 let cost = 10, drawn = '', opened = 0, focused = -1e9;
 let busy = false, autoSnap = false, lined = 0, tapAt = null, tipT = 0, torch = false;
-let selfie = false, timer = 0, counting = 0, voice = false, spokeAt = 0, spoke = '', reason = '';
+let selfie = false, timer = 0, counting = 0, voice = false, spokeAt = 0, spoke = '', reason = '', shotFrom = '';
+let hires = true; try { hires = localStorage.getItem('hires') !== 'off'; } catch {}
 const HOME = { cx: .5, cy: .5, z: 1 };
 
 const size = () => src === video ? [video.videoWidth, video.videoHeight] : [src.width, src.height];
@@ -84,7 +85,7 @@ function frame(t) {
     lastA = t; lastT = video.currentTime; seeing = true; const who = tracker, job = wait, t0 = performance.now(), asked = readLive(), spent = performance.now() - t0;
     asked.then(d => { const t1 = performance.now(); useLive(d.g, t, who, job); cost += (spent + performance.now() - t1 - cost) * .2; }).catch(() => {}).finally(() => { seeing = false; });
   }
-  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.3 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms`; } }
+  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.4 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms${shotFrom ? ' · last shot: ' + shotFrom : ''}`; } }
   if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
   if (fitOn && box) {
     const z = 1 / box.s, half = mode === 'cam' ? Math.min(.5, .5 / z) : 0, c = v => mode === 'cam' ? Math.min(1 - half, Math.max(half, v)) : v;
@@ -141,11 +142,11 @@ function stop() { video.hidden = true; stream?.getTracks().forEach(t => t.stop()
 function home(why) { stopCount(); $('flip').hidden = true; stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
 // Some phones offer several back cameras, and some of those send a black or frozen picture in some sizes.
 // So the main one is asked for by name, and if no real picture arrives the next setting in PLANS is tried.
-const PLANS = [[1920, 1440], [1280, 720], [3840, 2160]]; let plan = 0, backs = [], waking = false, sawLight = false, darkAt = 0, movedAt = 0, frameAt = 0, bright = 0;
+const PLANS = [[1920, 1440], [1920, 1080], [3840, 2160], [1280, 720]]; let plan = 0, backs = [], waking = false, sawLight = false, darkAt = 0, movedAt = 0, frameAt = 0, bright = 0;
 const camSize = ([w, h]) => ({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }), ask = v => navigator.mediaDevices.getUserMedia({ audio: false, video: v }), camLabel = () => stream?.getVideoTracks()[0]?.label || '';
 async function getCamera(n) {
-  if (selfie) return ask({ ...camSize(PLANS[Math.min(n, 2)]), facingMode: { ideal: 'user' } });
-  const size = camSize(PLANS[n] || PLANS[1]), other = n >= PLANS.length ? backs[n - PLANS.length + 1] : null; if (other) return ask({ ...size, deviceId: { exact: other.deviceId } });
+  if (selfie) return ask({ ...camSize(PLANS[Math.min(n, 3)]), facingMode: { ideal: 'user' } });
+  const size = camSize(PLANS[n] || PLANS[3]), other = n >= PLANS.length ? backs[n - PLANS.length + 1] : null; if (other) return ask({ ...size, deviceId: { exact: other.deviceId } });
   let s = await ask({ ...size, facingMode: { ideal: 'environment' } });
   try {
     const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && /back|rear|environment/i.test(d.label)), num = d => +(d.label.match(/camera2? (\d+)/i)?.[1] ?? 99);
@@ -200,6 +201,7 @@ $('file').onchange = async e => {
   catch { home('That file could not be opened as a photo. Try a JPEG or PNG.'); } URL.revokeObjectURL(u);
 };
 $('check').onclick = () => { checking = !checking; $('check').setAttribute('aria-pressed', checking); $('diag').hidden = !checking; };
+$('hires').setAttribute('aria-pressed', hires); $('hires').onclick = () => { hires = !hires; $('hires').setAttribute('aria-pressed', hires); try { localStorage.setItem('hires', hires ? 'on' : 'off'); } catch {} };
 $('grid').onclick = () => { grid = !grid; $('grid').setAttribute('aria-pressed', grid); };
 $('clear').onclick = () => { hush = true; clear(); };
 $('auto').onclick = () => { auto = !auto; hush = false; $('auto').setAttribute('aria-pressed', auto); if (!box) { clear(); first = auto && mode === 'still'; } };
@@ -252,7 +254,9 @@ function develop(w, id, o, f = fixes()) {
     if (id !== 'none') applyLook(d.data, W, H, id, o); g.putImageData(d, 0, 0);
   } return c;
 }
-let raf = 0, compare = false; function preview() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const c = compare ? develop(800, 'raw', {}, { turn: fixes().turn }) : develop(800, look, opts()), o = $('out'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); o.hidden = false; $('held').hidden = true; }); }
+let raf = 0, compare = false, fine = 0; const show = n => { const c = compare ? develop(n, 'raw', {}, { turn: fixes().turn }) : develop(n, look, opts()), o = $('out'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); o.hidden = false; $('held').hidden = true; };
+// Quick picture while a slider moves, then a sharper one that fills the screen's own pixels.
+function preview() { cancelAnimationFrame(raf); clearTimeout(fine); raf = requestAnimationFrame(() => { show(800); fine = setTimeout(() => { if (!$('edit').hidden && $('held').hidden) show(1500); }, 220); }); }
 $('out').onpointerdown = () => { compare = true; preview(); }; $('out').onpointerup = $('out').onpointercancel = $('out').onpointerleave = () => { if (compare) { compare = false; preview(); } }; $('out').oncontextmenu = e => e.preventDefault();
 function thumbs() { const f = { auto: .6 }; for (const b of $('looks').children) { const c = b.firstChild, s = develop(152, b.dataset.id, { strength: .85, grain: .1 }, f); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); } }
 
@@ -261,17 +265,33 @@ const greyOf = (c, w, h) => { const t = document.createElement('canvas'); t.widt
 const crop = (v, w) => { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w / .75); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; paint(g, c.width, c.height, v); return c; };
 const nextFrame = () => new Promise(r => { const s = video.currentTime, t0 = performance.now(), go = () => video.currentTime !== s || performance.now() - t0 > 180 ? r() : requestAnimationFrame(go); requestAnimationFrame(go); });
 const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
-async function burst(v) { const w = Math.round(Math.min(1800, rect(v)[2])), F = []; for (let i = 0; i < 5; i++) { F.push(crop(v, w)); if (i < 4) await nextFrame(); } return F; }
+async function burst(v, n = 5, most = 1800) { const w = Math.round(Math.min(most, rect(v)[2])), F = []; for (let i = 0; i < n; i++) { F.push(crop(v, w)); if (i < n - 1) await nextFrame(); } return F; }
+// High resolution without the phone's own photo: the live feed is switched to its largest size for a moment, then back.
+async function bigBurst(v) {
+  const tr = stream.getVideoTracks()[0], set = tr.getSettings(), w0 = video.videoWidth, a0 = video.videoWidth / video.videoHeight, small = { width: { ideal: set.width }, height: { ideal: set.height }, frameRate: { ideal: 30 } }; let F = null;
+  try {
+    await limit(tr.applyConstraints({ width: { ideal: 4096 }, height: { ideal: 3072 }, frameRate: { ideal: 30 } }), 3000); for (let i = 0; i < 20 && video.videoWidth <= w0 * 1.1; i++) await new Promise(r => setTimeout(r, 100));
+    if (video.videoWidth > w0 * 1.1 && Math.abs(video.videoWidth / video.videoHeight / a0 - 1) < .03) { for (let i = 0; i < 6; i++) await nextFrame(); F = await burst(v, 3, 3072); } // same shape, so the same framing; a few frames let the light settle
+  } catch {}
+  try { await limit(tr.applyConstraints(small), 3000); } catch {} trusted = false; return F;
+}
 async function stack(F) {
   const gw = 360, gh = 480, G = F.map(c => greyOf(c, gw, gh)), S = G.map(g => sharpness(g, gw, gh)), best = S.indexOf(Math.max(...S)), W = F[0].width, H = F[0].height, px = [F[best].getContext('2d').getImageData(0, 0, W, H).data], t = document.createElement('canvas'); t.width = W; t.height = H; const g = t.getContext('2d', { willReadFrequently: true });
   for (let i = 0; i < F.length; i++) { if (i === best || S[i] < S[best] * .45) continue; const m = align(G[best], G[i], gw, gh); if (!m) continue; await new Promise(r => setTimeout(r)); const [a, b, c, d, e, f] = enlarge(m, W / gw), D = a * d - b * c; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(d / D, -c / D, -b / D, a / D, (b * f - d * e) / D, (c * e - a * f) / D); g.drawImage(F[i], 0, 0); px.push(g.getImageData(0, 0, W, H).data); }
   if (px.length > 1) { const c = F[best].getContext('2d'); c.putImageData(new ImageData(merge(px), W, H), 0, 0); } return { canvas: F[best], frames: px.length };
 }
+// The phone's own photo. In high resolution mode the largest size it offers is asked for by name.
+async function snapPhoto(tr) {
+  const ic = new ImageCapture(tr); if (hires) try { const c = await limit(ic.getPhotoCapabilities(), 1500), W = c.imageWidth?.max, H = c.imageHeight?.max; if (W && H) return await limit(ic.takePhoto({ imageWidth: W, imageHeight: H }), 8000); } catch (e) { if (e.message === 'slow') throw e; }
+  return limit(ic.takePhoto(), hires ? 6000 : 4000);
+}
 async function fullPhoto(v, ref) {
-  const tr = stream.getVideoTracks()[0]; if (!('ImageCapture' in self) || tr.readyState !== 'live') return null;
-  const blob = await limit(new ImageCapture(tr).takePhoto(), 4000), im = await createImageBitmap(blob, { imageOrientation: 'from-image' }), pw = 300, ph = Math.round(300 * im.height / im.width), r = locate(ref, AW, AH, greyOf(im, pw, ph), pw, ph);
-  if (!r || r.score < .8) { im.close(); return null; } const x = (r.x + (v.cx - .5 / v.z) * r.w) * im.width, y = (r.y + (v.cy - .5 / v.z) * r.h) * im.height, w = r.w / v.z * im.width, h = r.h / v.z * im.height;
-  if (w < Math.min(1800, rect(v)[2]) * 1.15) { im.close(); return null; } const c = document.createElement('canvas'); c.width = Math.round(Math.min(3000, w)); c.height = Math.round(c.width / .75); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, x, y, w, h, 0, 0, c.width, c.height); im.close(); return c;
+  const tr = stream.getVideoTracks()[0]; if (!('ImageCapture' in self) || tr.readyState !== 'live') { shotFrom = 'live view, no photo support'; return null; }
+  const [vw, vh] = size(), b = base(), im = await createImageBitmap(await snapPhoto(tr), { imageOrientation: 'from-image' }), pw = 300, ph = Math.round(300 * im.height / im.width), g0 = greyOf(im, pw, ph); let r = locate(ref, AW, AH, g0, pw, ph); const seen = `${im.width}×${im.height}, match ${r ? r.score.toFixed(2) : 'none'}`;
+  // A small hand movement can spoil the match. When both pictures have the same shape they show the same view, so it is safe to use anyway.
+  if (!r || r.score < .8) { let m = 0; for (const q of g0) m += q; if (Math.abs(im.width / im.height / (vw / vh) - 1) < .03 && m / g0.length > 6) r = { x: b.x / vw, y: b.y / vh, w: b.w / vw, h: b.h / vh }; else { im.close(); shotFrom = 'live view, photo ' + seen; return null; } }
+  const x = (r.x + (v.cx - .5 / v.z) * r.w) * im.width, y = (r.y + (v.cy - .5 / v.z) * r.h) * im.height, w = r.w / v.z * im.width, h = r.h / v.z * im.height;
+  if (w < Math.min(1800, rect(v)[2]) * 1.05) { im.close(); shotFrom = 'live view, photo ' + seen; return null; } const c = document.createElement('canvas'); c.width = Math.round(Math.min(hires ? 4096 : 3000, w)); c.height = Math.round(c.width / .75); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, x, y, w, h, 0, 0, c.width, c.height); im.close(); shotFrom = 'phone photo ' + seen; return c;
 }
 $('shut').onclick = () => {
   if (counting) { stopCount(); say(idle()); return; } if (!timer || mode !== 'cam' || busy) return take(); menu(false); let n = timer; const show = () => { $('count').textContent = n; $('count').hidden = false; say('Tap the shutter again to stop'); if (n <= 3) speak(String(n), true); }; show();
@@ -281,8 +301,8 @@ async function take() {
   const [, , sw] = rect(view); if (busy || !sw || !size()[0]) return; busy = true; const why = was && !byHand && box ? reason : ''; menu(false); $('shoot').classList.add('busy'); const v = { ...view }; let info = '';
   try {
     if (mode === 'cam') {
-      say('Hold still…'); const F = await burst(v), ref = Float32Array.from(grey()); let full = null; try { full = await fullPhoto(v, ref); } catch {}
-      if (full) shot = full; else { say('Finishing…'); const r = await stack(F); shot = r.canvas; if (r.frames > 2) info = `${r.frames} frames combined for less noise.`; }
+      say('Hold still…'); let F = await burst(v); const ref = Float32Array.from(grey()); let full = null; shotFrom = ''; try { full = await fullPhoto(v, ref); } catch (e) { shotFrom = 'live view, photo failed: ' + (e.name || 'error') + ' ' + (e.message || ''); }
+      if (full) shot = full; else { if (hires) { const big = await bigBurst(v); if (big) { F = big; shotFrom += ' (large feed)'; } } say('Finishing…'); const r = await stack(F); shot = r.canvas; if (r.frames > 2) info = `${r.frames} frames combined for less noise.`; }
     } else shot = crop(v, Math.round(Math.min(3000, sw)));
   } catch { shot = crop(v, Math.round(Math.min(1800, sw))); }
   busy = false; $('shoot').classList.remove('busy'); if (mode === 'start') return; subject = null; shape = 0; $('blur').value = 0; $('blur').disabled = true; $('blurnote').textContent = 'Looking for the subject…'; shapes();
@@ -298,7 +318,7 @@ let made = null; // last finished photo, kept so a second tap on Share is instan
 async function finish() {
   const key = JSON.stringify([look, opts(), fixes(), shape]); if (made?.key === key && made.shot === shot) return made.file;
   await new Promise(r => setTimeout(r, 30));
-  const blob = await new Promise((r, no) => develop(9999, look, opts()).toBlob(b => b ? r(b) : no(new Error('encode')), 'image/jpeg', .95)), n = new Date(), p = v => String(v).padStart(2, '0');
+  const make = w => new Promise((r, no) => develop(w, look, opts()).toBlob(b => b ? r(b) : no(new Error('encode')), 'image/jpeg', .95)); let blob; try { blob = await make(9999); } catch { blob = await make(2400); $('note').textContent = 'Saved a little smaller, because the phone is short of memory.'; } const n = new Date(), p = v => String(v).padStart(2, '0');
   const file = new File([blob], `second-look-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.jpg`, { type: 'image/jpeg' });
   made = { key, shot, file }; return file;
 }
