@@ -1,4 +1,4 @@
-import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { eyes, alike } from './eyes.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { drawScene } from './scene.js';
+import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { eyes, alike } from './eyes.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { subjectMask, shapeBox, blurBehind } from './depth.js'; import { drawScene } from './scene.js';
 const $ = i => document.getElementById(i), cv = $('view'), ctx = cv.getContext('2d'), video = $('video');
 const AW = 144, AH = 192, an = document.createElement('canvas'); an.width = AW; an.height = AH; const actx = an.getContext('2d', { willReadFrequently: true });
 const scene = drawScene(document.createElement('canvas'));
@@ -7,6 +7,7 @@ let auto = true, byHand = false, hush = false, prevG = null, still = 0, rest = 0
 let view = { cx: .5, cy: .5, z: 1 };
 let cost = 10, drawn = '', opened = 0, focused = -1e9;
 let busy = false, autoSnap = false, lined = 0, tapAt = null, tipT = 0, torch = false;
+let selfie = false, timer = 0, counting = 0, voice = false, spokeAt = 0, spoke = '', reason = '';
 const HOME = { cx: .5, cy: .5, z: 1 };
 
 const size = () => src === video ? [video.videoWidth, video.videoHeight] : [src.width, src.height];
@@ -38,11 +39,14 @@ function useLive(g, t, who, job) {
   away = gone ? away || t : 0; if (away && t - away > 900) clear();
 }
 
+// Reads directions aloud, for when the screen is hard to see. Only directions, never faster than they can be heard.
+function speak(t, now = false) { if (!voice || !self.speechSynthesis) return; const p = performance.now(); if (!now && (t === spoke && p - spokeAt < 6000 || p - spokeAt < 1600)) return; spoke = t; spokeAt = p; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.rate = 1.05; speechSynthesis.speak(u); }
 let said = ''; function say(t, ok = false) { if (t !== said) { said = t; $('say').textContent = t; } $('say').classList.toggle('ok', ok); $('shut').classList.toggle('ok', ok); }
 const idle = () => mode === 'cam' && auto ? (hush ? 'Cleared. Point somewhere new, or draw your own.' : 'Looking for a shot…') : mode === 'cam' ? 'Drag a frame round what caught your eye' : 'Drag a frame. Use two fingers to move the photo.';
 function clear(msg) { box = tracker = draft = wait = null; first = false; was = fitOn = false; if (mode === 'cam') view = { ...HOME }; prevG = null; still = looking = away = 0; $('clear').disabled = true; buttons(); say(msg || idle()); }
-function lock(b, hand = false, g = null) { wait = null; first = false; byHand = hand; hush = false; away = 0; fitOn = false; if (mode === 'cam') view = { ...HOME }; box = b; was = false; if (mode === 'cam') tracker = createTracker(g || grey(), AW, AH, b); $('clear').disabled = false; buttons(); }
+function lock(b, hand = false, g = null) { reason = ''; wait = null; first = false; byHand = hand; hush = false; away = 0; fitOn = false; if (mode === 'cam') view = { ...HOME }; box = b; was = false; if (mode === 'cam') tracker = createTracker(g || grey(), AW, AH, b); $('clear').disabled = false; buttons(); }
 
+const SELFIE = { left: 'Turn the phone right', right: 'Turn the phone left', up: 'Tilt up', down: 'Tilt down', closer: 'Bring it closer', back: 'Hold it further away' };
 const WORDS = { cam: { left: 'Turn left', right: 'Turn right', up: 'Tilt up', down: 'Tilt down', closer: 'Step closer, or zoom to fit', back: 'Step back' }, still: { left: 'Drag the photo right', right: 'Drag the photo left', up: 'Drag the photo down', down: 'Drag the photo up', closer: 'Zoom in', back: 'Zoom out' } };
 
 function buttons() {
@@ -80,16 +84,16 @@ function frame(t) {
     lastA = t; lastT = video.currentTime; seeing = true; const who = tracker, job = wait, t0 = performance.now(), asked = readLive(), spent = performance.now() - t0;
     asked.then(d => { const t1 = performance.now(); useLive(d.g, t, who, job); cost += (spent + performance.now() - t1 - cost) * .2; }).catch(() => {}).finally(() => { seeing = false; });
   }
-  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.2 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms`; } }
+  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.3 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms`; } }
   if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
   if (fitOn && box) {
     const z = 1 / box.s, half = mode === 'cam' ? Math.min(.5, .5 / z) : 0, c = v => mode === 'cam' ? Math.min(1 - half, Math.max(half, v)) : v;
     const g = { cx: c(box.cx), cy: c(box.cy), z: mode === 'cam' ? Math.max(1, z) : z }, k = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : .22; for (const q in g) view[q] += (g[q] - view[q]) * k;
   }
-  const b = draft || (box && toScreen(box)) || (mode === 'start' && { cx: .775, cy: .455, s: .33 }), g = b && guide(b, was);
-  if (b && !draft && box) { if (g.aligned && !was) { lined = t; if (mode === 'cam' && t - focused > 4000) { focused = t; focusOn(.5, .5, false); } } was = g.aligned; if (!busy) say(g.aligned ? (autoSnap ? 'Lined up. Hold still…' : 'Lined up. Take it.') : WORDS[mode][g.move], g.aligned); if (autoSnap && g.aligned && mode === 'cam' && !busy && t - lined > 900) $('shut').onclick(); }
+  const live = mode === 'cam', b = draft || (box && toScreen(box)) || (mode === 'start' && { cx: .775, cy: .455, s: .33 }), g = b && guide(b, was);
+  if (b && !draft && box) { if (g.aligned && !was) { lined = t; if (mode === 'cam' && t - focused > 4000) { focused = t; focusOn(.5, .5, false); } } was = g.aligned; if (!busy && !counting) { const words = g.aligned ? (autoSnap ? 'Lined up. Hold still…' : 'Lined up. Take it.') : live && selfie ? SELFIE[g.move] : WORDS[mode][g.move]; say(words, g.aligned); if (live) speak(words); } if (autoSnap && g.aligned && mode === 'cam' && !busy && !counting && t - lined > 900) take(); }
   // The picture is only redrawn when something on it has changed. The live camera is shown by the video itself, underneath.
-  const live = mode === 'cam', level = showLevel && tilt !== null && live, tapped = tapAt && t - tapAt.t < 1200, n = v => v.toFixed(4);
+  const level = showLevel && tilt !== null && live && !selfie, tapped = tapAt && t - tapAt.t < 1200, n = v => v.toFixed(4);
   const key = [opened, mode, W, H, grid, level && tilt.toFixed(1), tapped && Math.min(250, t - tapAt.t), n(view.cx), n(view.cy), n(view.z), b && [n(b.cx), n(b.cy), n(b.s), !!draft, g.aligned, g.move]].join();
   if (key === drawn) return; drawn = key;
   if (live) { ctx.clearRect(0, 0, W, H); video.style.transform = `translate(${(.5 - view.cx * view.z) * 100}%,${(.5 - view.cy * view.z) * 100}%) scale(${view.z})`; } else paint(ctx, W, H, view);
@@ -109,7 +113,7 @@ function frame(t) {
 
 // Drawing, moving and pinching
 const pts = new Map(); let from = null, pinch = null;
-const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+const pos = e => { const r = cv.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; return [selfie && mode === 'cam' ? 1 - x : x, (e.clientY - r.top) / r.height]; };
 cv.onpointerdown = e => { if (mode === 'start') return; cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); from = pts.size === 1 ? pos(e) : null; if (pts.size === 2) { draft = null; pinch = null; } };
 cv.onpointermove = e => {
   if (!pts.has(e.pointerId)) return; const old = pts.get(e.pointerId), p = pos(e); pts.set(e.pointerId, p);
@@ -122,7 +126,7 @@ cv.onpointermove = e => {
 cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); pinch = null; if (draft && e.type === 'pointerup') { const b = draft; draft = null; lock(toBase(b), true); } else if (draft) { draft = null; say(idle()); } else if (from && e.type === 'pointerup' && mode === 'cam') { tapAt = { x: from[0], y: from[1], t: performance.now() }; focusOn(from[0], from[1], true); } from = null; };
 cv.addEventListener('wheel', e => { if (mode === 'still') { e.preventDefault(); zoomBy(Math.exp(-e.deltaY / 500)); } }, { passive: false });
 
-function open(m, s) { mode = m; src = s; opened++; trusted = false; video.hidden = m !== 'cam'; view = { ...HOME }; finder.start(); $('start').hidden = true; $('more').hidden = $('auto').hidden = false; $('snap').hidden = m !== 'cam'; $('torch').hidden = m !== 'cam' || !caps?.torch; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; hush = false; clear(); first = m === 'still' && auto; }
+function open(m, s) { mode = m; src = s; opened++; trusted = false; video.hidden = m !== 'cam'; view = { ...HOME }; finder.start(); $('start').hidden = true; $('more').hidden = $('auto').hidden = false; $('snap').hidden = m !== 'cam'; $('torch').hidden = m !== 'cam' || !caps?.torch; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; $('flip').hidden = m !== 'cam'; mirror(); hush = false; clear(); first = m === 'still' && auto; }
 // Counts pictures that really arrive. The video's own clock keeps running even when the camera has frozen.
 const count = () => { shown++; video.requestVideoFrameCallback(count); }; video.requestVideoFrameCallback?.(count);
 // Asks the phone to focus and set exposure at a point of the view, where the browser allows it.
@@ -134,12 +138,13 @@ async function focusOn(x, y, hold) {
 }
 function light(g, t) { if (t - tipT < 700) return; tipT = t; const s = lightTip(g); $('tip').textContent = s; $('tip').hidden = !s; }
 function stop() { video.hidden = true; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
-function home(why) { stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
+function home(why) { stopCount(); $('flip').hidden = true; stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
 // Some phones offer several back cameras, and some of those send a black or frozen picture in some sizes.
 // So the main one is asked for by name, and if no real picture arrives the next setting in PLANS is tried.
 const PLANS = [[1920, 1440], [1280, 720], [3840, 2160]]; let plan = 0, backs = [], waking = false, sawLight = false, darkAt = 0, movedAt = 0, frameAt = 0, bright = 0;
 const camSize = ([w, h]) => ({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }), ask = v => navigator.mediaDevices.getUserMedia({ audio: false, video: v }), camLabel = () => stream?.getVideoTracks()[0]?.label || '';
 async function getCamera(n) {
+  if (selfie) return ask({ ...camSize(PLANS[Math.min(n, 2)]), facingMode: { ideal: 'user' } });
   const size = camSize(PLANS[n] || PLANS[1]), other = n >= PLANS.length ? backs[n - PLANS.length + 1] : null; if (other) return ask({ ...size, deviceId: { exact: other.deviceId } });
   let s = await ask({ ...size, facingMode: { ideal: 'environment' } });
   try {
@@ -153,10 +158,11 @@ async function startStream(n) {
   stream = await getCamera(n); video.srcObject = stream; video.hidden = false; await limit(video.play(), 6000).catch(e => { if (e.message !== 'slow') throw e; }); caps = stream.getVideoTracks()[0].getCapabilities?.() || null;
   stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); sawLight = false; darkAt = 0; movedAt = frameAt = performance.now();
 }
+const tries = () => PLANS.length + (selfie ? 0 : Math.max(0, backs.length - 1));
 async function wake() {
-  if (waking || busy || !stream) return; if (plan > PLANS.length + Math.max(0, backs.length - 1)) return; waking = true; plan++; eyes.quit(); const last = plan >= PLANS.length + Math.max(0, backs.length - 1);
+  if (waking || busy || !stream) return; if (plan > tries()) return; waking = true; plan++; eyes.quit(); const last = plan >= tries();
   clear('No picture from the camera. Trying another way…'); stop();
-  try { await startStream(last ? 0 : plan); if (!wantCam || document.hidden) stop(); else { opened++; clear(last ? 'The camera is sending a black picture. Is something covering it?' : ''); if (last) plan = 99; } } catch { if (!last) { waking = false; try { stream = await ask({ facingMode: { ideal: 'environment' } }); video.srcObject = stream; video.hidden = false; await limit(video.play(), 6000); movedAt = performance.now(); } catch { home('The camera could not start. Close other apps that use it and try again.'); } } else home('The camera could not start. Close other apps that use it and try again.'); }
+  try { await startStream(last ? 0 : plan); if (!wantCam || document.hidden) stop(); else { opened++; clear(last ? 'The camera is sending a black picture. Is something covering it?' : ''); if (last) plan = 99; } } catch { if (!last) { waking = false; try { stream = await ask({ facingMode: { ideal: selfie ? 'user' : 'environment' } }); video.srcObject = stream; video.hidden = false; await limit(video.play(), 6000); movedAt = performance.now(); } catch { home('The camera could not start. Close other apps that use it and try again.'); } } else home('The camera could not start. Close other apps that use it and try again.'); }
   waking = false;
 }
 // Checks each small copy: a picture that has never been anything but black means the camera needs another setting.
@@ -171,10 +177,20 @@ async function camera() {
   }
   $('cam').disabled = false; $('cam').textContent = 'Start camera';
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (stream) stop(); } else if (wantCam && !stream && $('edit').hidden) camera(); });
+const mirror = () => { document.querySelector('.glass').classList.toggle('mirror', selfie && mode === 'cam'); $('torch').hidden = mode !== 'cam' || selfie || !caps?.torch; $('level').hidden = mode !== 'cam' || selfie || !('DeviceMotionEvent' in window); };
+let otherPlan = 0;
+$('flip').onclick = async () => {
+  if (waking || busy || mode !== 'cam') return; stopCount(); waking = true; $('flip').disabled = true; selfie = !selfie; [plan, otherPlan] = [otherPlan, plan]; if (plan > 90) plan = 0; torch = false; $('torch').setAttribute('aria-pressed', false); clear('Switching camera…'); stop();
+  try { await startStream(plan); trusted = false; opened++; if (!wantCam || document.hidden) stop(); clear(); } catch { selfie = false; home('That camera could not start. Tap Start camera to go back.'); }
+  waking = false; $('flip').disabled = false; mirror(); buttons();
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stopCount(); if (stream) stop(); } else if (wantCam && !stream && $('edit').hidden) camera(); });
 $('cam').onclick = camera; $('practice').onclick = () => open('still', scene); $('pick').onclick = () => $('file').click(); $('change').onclick = () => { menu(false); home(); };
 const menu = on => { $('menu').hidden = !on; $('more').setAttribute('aria-expanded', on); }; $('more').onclick = () => menu($('menu').hidden); cv.addEventListener('pointerdown', () => menu(false));
 if (!document.querySelector('link[rel=manifest]')) $('privacy').hidden = true;
+$('voice').hidden = !self.speechSynthesis; $('voice').onclick = () => { voice = !voice; $('voice').setAttribute('aria-pressed', voice); if (voice) speak('Voice on', true); else speechSynthesis.cancel(); };
+$('timer').onclick = () => { timer = { 0: 3, 3: 10, 10: 0 }[timer]; $('timer').setAttribute('aria-pressed', !!timer); $('timer').dataset.is = timer ? timer + ' seconds' : 'Off'; };
+function stopCount() { clearInterval(counting); counting = 0; $('count').hidden = true; }
 $('snap').onclick = () => { autoSnap = !autoSnap; lined = performance.now(); $('snap').setAttribute('aria-pressed', autoSnap); };
 $('torch').onclick = async () => { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !torch }] }); torch = !torch; $('torch').setAttribute('aria-pressed', torch); } catch { $('torch').hidden = true; } };
 $('file').onchange = async e => {
@@ -201,7 +217,7 @@ async function seek(n) {
   for (const b of suggest(job.px, AW, AH)) if (!b.plain && list.length < 4 && list.every(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) > .2 || Math.abs(o.s - b.s) > .25)) list.push(b);
   if (!list.length) { rest = performance.now() + 1500; if (!box) say('Nothing stands out here. Point somewhere else.'); return; }
   const b = list[n % list.length], f = job.box;
-  lock(mode === 'cam' ? { cx: f.cx + (b.cx - .5) * f.s, cy: f.cy + (b.cy - .5) * f.s, s: b.s * f.s } : { cx: (b.cx - .5) / v.z + v.cx, cy: (b.cy - .5) / v.z + v.cy, s: b.s / v.z }, false, job.g); if (mode === 'cam') navigator.vibrate?.(15);
+  lock(mode === 'cam' ? { cx: f.cx + (b.cx - .5) * f.s, cy: f.cy + (b.cy - .5) * f.s, s: b.s * f.s } : { cx: (b.cx - .5) / v.z + v.cx, cy: (b.cy - .5) / v.z + v.cy, s: b.s / v.z }, false, job.g); reason = b.why || ''; if (mode === 'cam') navigator.vibrate?.(15);
 }
 // True while the finder is still arriving. After 25 seconds the simpler colour method takes over until it is ready.
 function getting() { if (finder.state !== 'loading' || performance.now() - finder.since > 25000) return false; if (!box) say(`Getting ready, first time only… ${finder.pct}%`); return true; }
@@ -217,11 +233,24 @@ $('level').onclick = async () => {
 let shot = null, look = 'none', seed = 1, dl = null;
 Promise.resolve(self.claude?.use?.('downloads')).then(d => dl = d, () => {});
 const opts = () => ({ strength: $('strength').value / 100, grain: $('grain').value / 100, leak: $('leak').value / 100, seed });
-const fixes = () => ({ auto: $('autofix').value / 100, bright: $('bright').value / 50, warm: $('warm').value / 50, sharp: $('sharp').value / 100, turn: $('turn').value / 10 });
+const fixes = () => ({ auto: $('autofix').value / 100, bright: $('bright').value / 50, warm: $('warm').value / 50, sharp: $('sharp').value / 100, turn: $('turn').value / 10, blur: $('blur').value / 100 });
+// The subject of the finished photo, for blurring behind it and for cropping round it.
+const SHAPES = [['Full', 0], ['4:5', .8], ['Square', 1], ['9:16', .5625]]; let subject = null, shape = 0;
+function shapes() { const row = $('shapes'); row.textContent = ''; for (const [t, v] of SHAPES) { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-pressed', v === shape); b.onclick = () => { shape = v; shapes(); preview(); }; row.append(b); } }
+async function findSubject() {
+  const mine = shot; fctx.imageSmoothingQuality = 'high'; fctx.drawImage(mine, 0, 0, 320, 320); const map = await finder.run(fctx.getImageData(0, 0, 320, 320).data, true); if (shot !== mine) return;
+  const w = 360, h = Math.round(w * mine.height / mine.width), s = map ? subjectMask(map, 320, greyOf(mine, w, h), w, h) : null;
+  if (s) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), d = g.createImageData(w, h); s.m.forEach((v, i) => { d.data[i * 4] = v * 255; d.data[i * 4 + 3] = 255; }); g.putImageData(d, 0, 0); s.canvas = c; }
+  subject = s; $('blur').disabled = !s; $('blurnote').textContent = s ? 'Shapes keep your subject in the picture.' : map ? 'No clear subject in this one, so there is nothing to blur behind.' : 'Blur is not ready yet. It works once the first download has finished.'; if (shape) preview();
+}
 function develop(w, id, o, f = fixes()) {
-  const c = document.createElement('canvas'); c.width = Math.min(w, shot.width); c.height = Math.round(c.width * shot.height / shot.width); const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, a = f.turn * Math.PI / 180, z = Math.cos(a) + Math.abs(Math.sin(a)) * H / W; g.imageSmoothingQuality = 'high';
-  if (a) { g.translate(W / 2, H / 2); g.rotate(a); g.scale(z, z); g.translate(-W / 2, -H / 2); } g.drawImage(shot, 0, 0, W, H); g.setTransform(1, 0, 0, 1, 0, 0);
-  if (id !== 'raw') { const d = g.getImageData(0, 0, W, H); enhance(d.data, W, H, f); if (id !== 'none') applyLook(d.data, W, H, id, o); g.putImageData(d, 0, 0); } return c;
+  const q = shape ? shapeBox(shot.width / shot.height, shape, subject) : { x: 0, y: 0, w: 1, h: 1 }, c = document.createElement('canvas'), full = shot.width * q.w; c.width = Math.round(Math.min(w, full, shape ? w * Math.min(1, 1.1 * shape) : w)); c.height = Math.round(c.width * shot.height * q.h / full); const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, a = f.turn * Math.PI / 180, z = Math.cos(a) + Math.abs(Math.sin(a)) * Math.max(H / W, W / H);
+  const put = (g, im, W, H) => { g.imageSmoothingQuality = 'high'; if (a) { g.translate(W / 2, H / 2); g.rotate(a); g.scale(z, z); g.translate(-W / 2, -H / 2); } g.drawImage(im, -q.x * W / q.w, -q.y * H / q.h, W / q.w, H / q.h); g.setTransform(1, 0, 0, 1, 0, 0); }; put(g, shot, W, H);
+  if (id !== 'raw') {
+    const d = g.getImageData(0, 0, W, H); enhance(d.data, W, H, f);
+    if (f.blur && subject) { const mw = Math.min(480, W), mh = Math.round(mw * H / W), t = document.createElement('canvas'); t.width = mw; t.height = mh; const tg = t.getContext('2d', { willReadFrequently: true }); put(tg, subject.canvas, mw, mh); const p = tg.getImageData(0, 0, mw, mh).data, m = new Float32Array(mw * mh); for (let i = 0; i < m.length; i++) m[i] = p[i * 4] / 255; blurBehind(d.data, W, H, m, mw, mh, f.blur); }
+    if (id !== 'none') applyLook(d.data, W, H, id, o); g.putImageData(d, 0, 0);
+  } return c;
 }
 let raf = 0, compare = false; function preview() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const c = compare ? develop(800, 'raw', {}, { turn: fixes().turn }) : develop(800, look, opts()), o = $('out'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); o.hidden = false; $('held').hidden = true; }); }
 $('out').onpointerdown = () => { compare = true; preview(); }; $('out').onpointerup = $('out').onpointercancel = $('out').onpointerleave = () => { if (compare) { compare = false; preview(); } }; $('out').oncontextmenu = e => e.preventDefault();
@@ -244,26 +273,30 @@ async function fullPhoto(v, ref) {
   if (!r || r.score < .8) { im.close(); return null; } const x = (r.x + (v.cx - .5 / v.z) * r.w) * im.width, y = (r.y + (v.cy - .5 / v.z) * r.h) * im.height, w = r.w / v.z * im.width, h = r.h / v.z * im.height;
   if (w < Math.min(1800, rect(v)[2]) * 1.15) { im.close(); return null; } const c = document.createElement('canvas'); c.width = Math.round(Math.min(3000, w)); c.height = Math.round(c.width / .75); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, x, y, w, h, 0, 0, c.width, c.height); im.close(); return c;
 }
-$('shut').onclick = async () => {
-  const [, , sw] = rect(view); if (busy || !sw || !size()[0]) return; busy = true; menu(false); $('shoot').classList.add('busy'); const v = { ...view }; let info = '';
+$('shut').onclick = () => {
+  if (counting) { stopCount(); say(idle()); return; } if (!timer || mode !== 'cam' || busy) return take(); menu(false); let n = timer; const show = () => { $('count').textContent = n; $('count').hidden = false; say('Tap the shutter again to stop'); if (n <= 3) speak(String(n), true); }; show();
+  counting = setInterval(() => { if (--n > 0) show(); else { stopCount(); take(); } }, 1000);
+};
+async function take() {
+  const [, , sw] = rect(view); if (busy || !sw || !size()[0]) return; busy = true; const why = was && !byHand && box ? reason : ''; menu(false); $('shoot').classList.add('busy'); const v = { ...view }; let info = '';
   try {
     if (mode === 'cam') {
       say('Hold still…'); const F = await burst(v), ref = Float32Array.from(grey()); let full = null; try { full = await fullPhoto(v, ref); } catch {}
       if (full) shot = full; else { say('Finishing…'); const r = await stack(F); shot = r.canvas; if (r.frames > 2) info = `${r.frames} frames combined for less noise.`; }
     } else shot = crop(v, Math.round(Math.min(3000, sw)));
   } catch { shot = crop(v, Math.round(Math.min(1800, sw))); }
-  busy = false; $('shoot').classList.remove('busy'); if (mode === 'start') return;
-  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('more').hidden = $('auto').hidden = $('tip').hidden = true; for (const i of ['bright', 'warm', 'turn']) $(i).value = 0;
-  $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : `${(shot.width * shot.height / 1e6).toFixed(1)} megapixels. ${info || 'Press the photo to compare.'}`;
+  busy = false; $('shoot').classList.remove('busy'); if (mode === 'start') return; subject = null; shape = 0; $('blur').value = 0; $('blur').disabled = true; $('blurnote').textContent = 'Looking for the subject…'; shapes();
+  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('more').hidden = $('auto').hidden = $('flip').hidden = $('tip').hidden = true; for (const i of ['bright', 'warm', 'turn']) $(i).value = 0;
+  $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : `${(shot.width * shot.height / 1e6).toFixed(1)} megapixels. ${why || info || 'Press the photo to compare.'}`;
   const L = $('looks'); L.textContent = ''; for (const l of [{ id: 'none', name: 'No look' }, ...LOOKS]) { const b = document.createElement('button'); b.dataset.id = l.id; b.append(document.createElement('canvas'), l.name); b.setAttribute('aria-pressed', l.id === look); b.onclick = () => { look = l.id; for (const q of L.children) q.setAttribute('aria-pressed', q === b); preview(); }; L.append(b); } setTimeout(thumbs, 60);
-  preview();
-};
-for (const i of ['strength', 'grain', 'leak', 'autofix', 'bright', 'warm', 'sharp', 'turn']) $(i).oninput = preview;
-const tab = film => { $('film').hidden = !film; $('fix').hidden = film; $('tabfix').setAttribute('aria-pressed', !film); $('tablook').setAttribute('aria-pressed', film); }; $('tabfix').onclick = () => tab(false); $('tablook').onclick = () => tab(true);
-$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('more').hidden = $('auto').hidden = false; hush = false; view = { ...HOME }; clear(); first = mode === 'still' && auto; if (wantCam && !stream) camera(); };
+  preview(); findSubject();
+}
+for (const i of ['blur', 'strength', 'grain', 'leak', 'autofix', 'bright', 'warm', 'sharp', 'turn']) $(i).oninput = preview;
+const tab = n => { for (const [b, p] of [['tabfix', 'fix'], ['tabshape', 'cut'], ['tablook', 'film']]) { $(p).hidden = b !== n; $(b).setAttribute('aria-pressed', b === n); } }; for (const n of ['tabfix', 'tabshape', 'tablook']) $(n).onclick = () => tab(n);
+$('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('more').hidden = $('auto').hidden = false; $('flip').hidden = mode !== 'cam'; hush = false; view = { ...HOME }; clear(); first = mode === 'still' && auto; if (wantCam && !stream) camera(); };
 let made = null; // last finished photo, kept so a second tap on Share is instant
 async function finish() {
-  const key = JSON.stringify([look, opts(), fixes()]); if (made?.key === key && made.shot === shot) return made.file;
+  const key = JSON.stringify([look, opts(), fixes(), shape]); if (made?.key === key && made.shot === shot) return made.file;
   await new Promise(r => setTimeout(r, 30));
   const blob = await new Promise((r, no) => develop(9999, look, opts()).toBlob(b => b ? r(b) : no(new Error('encode')), 'image/jpeg', .95)), n = new Date(), p = v => String(v).padStart(2, '0');
   const file = new File([blob], `second-look-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.jpg`, { type: 'image/jpeg' });

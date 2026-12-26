@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/engine.test.mjs test/quality.test.mjs",
+    "test": "node --test test/engine.test.mjs test/quality.test.mjs test/depth.test.mjs",
     "build": "node build.mjs"
   },
   "dependencies": {

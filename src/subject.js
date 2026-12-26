@@ -14,9 +14,10 @@ export function frameSubject(map, w, h) {
       // Subject touching a side of the frame, as a share of that side. A side on the edge of the view cannot be helped, so it counts less.
       const top = sum(I, x, y, x + bw, y + e) / (bw * e) * (y ? 1 : .4), low = sum(I, x, y + bh - e, x + bw, y + bh) / (bw * e) * (y + bh < h ? 1 : .3), left = sum(I, x, y, x + f, y + bh) / (bh * f) * (x ? 1 : .4), right = sum(I, x + bw - f, y, x + bw, y + bh) / (bh * f) * (x + bw < w ? 1 : .4);
       const gap = (head - y) / bh, room = Math.min(1, Math.max(0, (.09 - gap) / .09)) * (y ? 1 : .3);
-      all.push({ cx: (x + bw / 2) / w, cy: (y + bh / 2) / h, s, v: 2.4 * m / total - 2.6 * top - .8 * room - .7 * low - 1.1 * (left + right) - 1.7 * Math.max(0, .3 - fill) - .5 * Math.max(0, fill - .5) - 1.1 * third(mx) - .9 * Math.max(0, Math.abs(my - .55) - .06) });
+      all.push({ mx, cx: (x + bw / 2) / w, cy: (y + bh / 2) / h, s, v: 2.4 * m / total - 2.6 * top - .8 * room - .7 * low - 1.1 * (left + right) - 1.7 * Math.max(0, .3 - fill) - .5 * Math.max(0, fill - .5) - 1.1 * third(mx) - .9 * Math.max(0, Math.abs(my - .55) - .06) });
     } }
+  const why = m => Math.abs(m - .5) < .07 ? 'Why it works: the subject sits in the middle, so the eye goes straight to it.' : Math.min(Math.abs(m - 1 / 3), Math.abs(m - 2 / 3)) < .07 ? 'Why it works: the subject sits a third of the way across, which gives it room.' : 'Why it works: the subject fills more of the picture, with less around it.';
   all.sort((a, b) => b.v - a.v); const out = [];
-  for (const b of all) { if (out.length && b.v < all[0].v - 1.2) break; if (out.every(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) > .16 || Math.abs(o.s - b.s) > .18)) out.push({ cx: b.cx, cy: b.cy, s: b.s }); if (out.length > 2) break; }
+  for (const b of all) { if (out.length && b.v < all[0].v - 1.2) break; if (out.every(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) > .16 || Math.abs(o.s - b.s) > .18)) out.push({ cx: b.cx, cy: b.cy, s: b.s, why: why(b.mx) }); if (out.length > 2) break; }
   return out;
 }

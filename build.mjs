@@ -1,6 +1,6 @@
 // dist/index.html: one self-contained page. site/: the installable app, ready for any static host.
 import { readFileSync as r, writeFileSync as w, mkdirSync, cpSync, rmSync } from 'node:fs'; import { createHash } from 'node:crypto';
-const js = ['tracker', 'guide', 'suggest', 'subject', 'finder', 'eyes', 'quality', 'enhance', 'looks', 'scene', 'app'].map(f => `// ---- ${f} ----\n` + r(`src/${f}.js`, 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
+const js = ['tracker', 'guide', 'suggest', 'subject', 'finder', 'eyes', 'quality', 'enhance', 'looks', 'depth', 'scene', 'app'].map(f => `// ---- ${f} ----\n` + r(`src/${f}.js`, 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
 const page = r('src/page.html', 'utf8'), css = r('src/style.css', 'utf8');
 mkdirSync('dist', { recursive: true }); w('dist/index.html', page.replace('/*CSS*/', () => css).replace('/*JS*/', () => js));
 rmSync('site', { recursive: true, force: true }); cpSync('static', 'site', { recursive: true });

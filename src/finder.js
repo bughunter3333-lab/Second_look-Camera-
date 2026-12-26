@@ -8,6 +8,6 @@ export const finder = (() => {
     try { w = new Worker('finder-worker.js', { type: 'module' }); } catch { return fail(); }
     w.onerror = fail; w.onmessage = ({ data: d }) => { if (d.pct !== undefined) me.pct = d.pct; else if (d.ready) me.state = 'ready'; else if (d.failed) fail(); else { jobs.get(d.id)?.(d.map); jobs.delete(d.id); } };
   }
-  function run(rgba) { if (me.state !== 'ready') return Promise.resolve(null); const n = ++id; return new Promise(r => { jobs.set(n, r); w.postMessage({ id: n, rgba }, [rgba.buffer]); setTimeout(() => { if (jobs.delete(n)) r(null); }, 9000); }); }
+  function run(rgba, raw = false) { if (me.state !== 'ready') return Promise.resolve(null); const n = ++id; return new Promise(r => { jobs.set(n, r); w.postMessage({ id: n, rgba, raw }, [rgba.buffer]); setTimeout(() => { if (jobs.delete(n)) r(null); }, 9000); }); }
   return me;
 })();

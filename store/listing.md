@@ -24,9 +24,11 @@ BETTER QUALITY PHOTOS
 • Balances light and colour automatically, and you control how much
 • Warns you when a scene is too dark or the light is behind your subject
 • Can take the picture for you once it is lined up
+• Self-timer, and a selfie camera that gets the same framing help
+• Can speak the directions aloud
 
 FINISH IT YOUR WAY
-Brightness, warmth, sharpness and straightening. Six film looks, each with adjustable strength, grain and light leak. Save the photo or share it straight away.
+Blur the background behind your subject. Crop to 4:5, square or 9:16 with the subject kept in the picture. Brightness, warmth, sharpness and straightening. Six film looks, each with adjustable strength, grain and light leak. Save the photo or share it straight away.
 
 PRIVATE BY DESIGN
 The subject finder runs on your phone. Your photos and camera view are never uploaded. There is no account and there are no ads.
