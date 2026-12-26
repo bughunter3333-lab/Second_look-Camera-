@@ -23,6 +23,9 @@ BETTER QUALITY PHOTOS
 • Otherwise combines several frames to cut noise
 • Balances light and colour automatically, and you control how much
 • Warns you when a scene is too dark or the light is behind your subject
+• Tells you straight away if a photo came out blurry, so you can retake it
+• Straightens tilted photos for you
+• Natural style for a lightly edited look
 • Can take the picture for you once it is lined up
 • Self-timer, and a selfie camera that gets the same framing help
 • Can speak the directions aloud

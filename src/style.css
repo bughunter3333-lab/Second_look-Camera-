@@ -59,3 +59,6 @@ input[type=range]{accent-color:var(--red);width:100%;height:30px;margin:0}
 @media(max-height:700px){#fix,#film,#cut{min-height:0}.dials label{min-height:32px}.looks canvas{height:62px}}
 @media(max-height:640px){.zoom{min-height:36px}.shut{width:62px;height:62px}.say{min-height:42px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+#note.bad{font-weight:700}
+.pick{min-height:40px}.pick button{min-height:38px}

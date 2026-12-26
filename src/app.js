@@ -1,4 +1,4 @@
-import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { eyes, alike } from './eyes.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { subjectMask, shapeBox, blurBehind } from './depth.js'; import { drawScene } from './scene.js';
+import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { eyes, alike } from './eyes.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { softness, missed, tiltOf } from './check.js'; import { subjectMask, shapeBox, blurBehind } from './depth.js'; import { drawScene } from './scene.js';
 const $ = i => document.getElementById(i), cv = $('view'), ctx = cv.getContext('2d'), video = $('video');
 const AW = 144, AH = 192, an = document.createElement('canvas'); an.width = AW; an.height = AH; const actx = an.getContext('2d', { willReadFrequently: true });
 const scene = drawScene(document.createElement('canvas'));
@@ -8,7 +8,7 @@ let view = { cx: .5, cy: .5, z: 1 };
 let cost = 10, drawn = '', opened = 0, focused = -1e9;
 let busy = false, autoSnap = false, lined = 0, tapAt = null, tipT = 0, torch = false;
 let selfie = false, timer = 0, counting = 0, voice = false, spokeAt = 0, spoke = '', reason = '', shotFrom = '';
-let hires = true; try { hires = localStorage.getItem('hires') !== 'off'; } catch {}
+let hires = true, straight = true, tiltAt = -1e9; try { hires = localStorage.getItem('hires') !== 'off'; straight = localStorage.getItem('straight') !== 'off'; } catch {}
 const HOME = { cx: .5, cy: .5, z: 1 };
 
 const size = () => src === video ? [video.videoWidth, video.videoHeight] : [src.width, src.height];
@@ -85,7 +85,7 @@ function frame(t) {
     lastA = t; lastT = video.currentTime; seeing = true; const who = tracker, job = wait, t0 = performance.now(), asked = readLive(), spent = performance.now() - t0;
     asked.then(d => { const t1 = performance.now(); useLive(d.g, t, who, job); cost += (spent + performance.now() - t1 - cost) * .2; }).catch(() => {}).finally(() => { seeing = false; });
   }
-  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.4 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms${shotFrom ? ' · last shot: ' + shotFrom : ''}`; } }
+  if (mode === 'cam' && stream) { if (t - frameAt > 700 || shown !== seenT || !video.requestVideoFrameCallback) { movedAt = t; seenT = shown; } frameAt = t; if (t - movedAt > 3500) { movedAt = t; wake(); } if (checking && t - checkAt > 500) { checkAt = t; const q = stream.getVideoTracks()[0]?.getSettings() || {}; $('diag').textContent = `Version 1.5 · ${camLabel() || 'unnamed camera'} · ${video.videoWidth}×${video.videoHeight} at ${Math.round(q.frameRate || 0)} fps · brightness ${Math.round(bright)} · setting ${plan} of ${backs.length} back cameras · reader ${eyes.off ? 'page' : 'background'} · ${Math.round(cost)} ms · tilt ${tilt === null ? 'no reading' : tilt.toFixed(1) + '°'}${shotFrom ? ' · last shot: ' + shotFrom : ''}`; } }
   if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
   if (fitOn && box) {
     const z = 1 / box.s, half = mode === 'cam' ? Math.min(.5, .5 / z) : 0, c = v => mode === 'cam' ? Math.min(1 - half, Math.max(half, v)) : v;
@@ -99,7 +99,7 @@ function frame(t) {
   if (key === drawn) return; drawn = key;
   if (live) { ctx.clearRect(0, 0, W, H); video.style.transform = `translate(${(.5 - view.cx * view.z) * 100}%,${(.5 - view.cy * view.z) * 100}%) scale(${view.z})`; } else paint(ctx, W, H, view);
   if (grid && mode !== 'start') { ctx.fillStyle = '#ffffff66'; for (const q of [1 / 3, 2 / 3]) { ctx.fillRect(W * q, 0, d, H); ctx.fillRect(0, H * q, W, d); } }
-  if (level) { const ok = Math.abs(tilt) < 1.2; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-tilt * Math.PI / 180); ctx.fillStyle = ok ? '#4ee08a' : '#fff'; ctx.fillRect(-W * .2, -d, W * .4, 2 * d); ctx.restore(); }
+  if (level) { const ok = Math.abs(tilt) < 1.2; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(tilt * Math.PI / 180); ctx.fillStyle = ok ? '#4ee08a' : '#fff'; ctx.fillRect(-W * .2, -d, W * .4, 2 * d); ctx.restore(); }
   if (tapped) { const q = 1 + .5 * Math.max(0, 1 - (t - tapAt.t) / 250); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * d; ctx.beginPath(); ctx.arc(tapAt.x * W, tapAt.y * H, 30 * d * q, 0, 7); ctx.stroke(); }
   if (!b) return;
   const lw = 3.5 * d, x = (b.cx - b.s / 2) * W, y = (b.cy - b.s / 2) * H, bw = b.s * W, bh = b.s * H, m = lw * 1.2, ok = box && !draft && g.aligned;
@@ -138,7 +138,7 @@ async function focusOn(x, y, hold) {
   clearTimeout(refocus); try { await tr.applyConstraints({ advanced: [set] }); } catch {} if (hold) refocus = setTimeout(() => { if (caps?.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 5000);
 }
 function light(g, t) { if (t - tipT < 700) return; tipT = t; const s = lightTip(g); $('tip').textContent = s; $('tip').hidden = !s; }
-function stop() { video.hidden = true; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+function stop() { video.hidden = true; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; sense(); }
 function home(why) { stopCount(); $('flip').hidden = true; stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
 // Some phones offer several back cameras, and some of those send a black or frozen picture in some sizes.
 // So the main one is asked for by name, and if no real picture arrives the next setting in PLANS is tried.
@@ -157,7 +157,7 @@ async function getCamera(n) {
 }
 async function startStream(n) {
   stream = await getCamera(n); video.srcObject = stream; video.hidden = false; await limit(video.play(), 6000).catch(e => { if (e.message !== 'slow') throw e; }); caps = stream.getVideoTracks()[0].getCapabilities?.() || null;
-  stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); sawLight = false; darkAt = 0; movedAt = frameAt = performance.now();
+  stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); sawLight = false; darkAt = 0; movedAt = frameAt = performance.now(); sense();
 }
 const tries = () => PLANS.length + (selfie ? 0 : Math.max(0, backs.length - 1));
 async function wake() {
@@ -170,6 +170,8 @@ async function wake() {
 function health(g, t) { let m = 0; for (let i = 0; i < g.length; i += 7) m += g[i]; bright = m / (g.length / 7); if (bright > 6) { sawLight = true; darkAt = 0; } else if (!sawLight) { darkAt ||= t; if (t - darkAt > 2500) wake(); } }
 async function camera() {
   $('cam').disabled = true; $('cam').textContent = 'Starting…';
+  // Newer Chrome wants the tilt sensor asked for on a tap. On an iPhone this would be an extra question before the first photo, so there only the level asks.
+  if (straight && !/iP(hone|ad|od)/.test(navigator.userAgent)) try { self.DeviceMotionEvent?.requestPermission?.().catch(() => {}); } catch {}
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw { name: 'Unsupported' };
     if (plan > 90) plan = 0; await startStream(plan); wantCam = true; open('cam', video);
@@ -201,6 +203,7 @@ $('file').onchange = async e => {
   catch { home('That file could not be opened as a photo. Try a JPEG or PNG.'); } URL.revokeObjectURL(u);
 };
 $('check').onclick = () => { checking = !checking; $('check').setAttribute('aria-pressed', checking); $('diag').hidden = !checking; };
+$('straight').setAttribute('aria-pressed', straight); $('straight').onclick = () => { straight = !straight; $('straight').setAttribute('aria-pressed', straight); try { localStorage.setItem('straight', straight ? 'on' : 'off'); } catch {} sense(); };
 $('hires').setAttribute('aria-pressed', hires); $('hires').onclick = () => { hires = !hires; $('hires').setAttribute('aria-pressed', hires); try { localStorage.setItem('hires', hires ? 'on' : 'off'); } catch {} };
 $('grid').onclick = () => { grid = !grid; $('grid').setAttribute('aria-pressed', grid); };
 $('clear').onclick = () => { hush = true; clear(); };
@@ -224,11 +227,13 @@ async function seek(n) {
 // True while the finder is still arriving. After 25 seconds the simpler colour method takes over until it is ready.
 function getting() { if (finder.state !== 'loading' || performance.now() - finder.since > 25000) return false; if (!box) say(`Getting ready, first time only… ${finder.pct}%`); return true; }
 $('find').onclick = () => { idea = box ? idea + 1 : 0; seek(idea); };
-const onTilt = e => { const g = e.accelerationIncludingGravity; if (!g || g.x === null) return; const a = Math.atan2(g.x, g.y) * 180 / Math.PI, v = ((a + 45) % 90 + 90) % 90 - 45; tilt = tilt === null ? v : tilt * .8 + v * .2; };
+// The sensor is read only while the camera runs, for the level line and for straightening. Pointed at the floor or sky there is no level to speak of.
+const sense = () => { const need = !!stream && (showLevel || straight); (need ? addEventListener : removeEventListener)('devicemotion', onTilt); };
+const onTilt = e => { const g = e.accelerationIncludingGravity; if (!g || g.x === null) return; if (Math.hypot(g.x, g.y) > 5.5) tiltAt = performance.now(); const a = Math.atan2(g.x, g.y) * 180 / Math.PI, v = ((a + 45) % 90 + 90) % 90 - 45; tilt = tilt === null ? v : tilt * .8 + v * .2; };
 $('level').onclick = async () => {
-  if (showLevel) { showLevel = false; removeEventListener('devicemotion', onTilt); $('level').setAttribute('aria-pressed', false); return; }
-  try { if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') throw 0; const p = await Promise.race([Promise.resolve(self.claude?.use?.('permissions')), new Promise(r => setTimeout(r, 1500))]); if (p?.request) await p.request(['motion']); } catch { $('level').hidden = true; say('The level is not available on this phone'); return; }
-  tilt = null; showLevel = true; addEventListener('devicemotion', onTilt); $('level').setAttribute('aria-pressed', true); setTimeout(() => { if (showLevel && tilt === null) { showLevel = false; $('level').hidden = true; } }, 1500);
+  if (showLevel) { showLevel = false; sense(); $('level').setAttribute('aria-pressed', false); return; }
+  try { if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() === 'denied') throw 0; const p = await Promise.race([Promise.resolve(self.claude?.use?.('permissions')), new Promise(r => setTimeout(r, 1500))]); if (p?.request) await p.request(['motion']); } catch { $('level').hidden = true; say('The level is not available on this phone'); return; }
+  tilt = null; showLevel = true; sense(); $('level').setAttribute('aria-pressed', true); setTimeout(() => { if (showLevel && tilt === null) { showLevel = false; $('level').hidden = true; } }, 1500);
 };
 
 // Darkroom
@@ -243,7 +248,8 @@ async function findSubject() {
   const mine = shot; fctx.imageSmoothingQuality = 'high'; fctx.drawImage(mine, 0, 0, 320, 320); const map = await finder.run(fctx.getImageData(0, 0, 320, 320).data, true); if (shot !== mine) return;
   const w = 360, h = Math.round(w * mine.height / mine.width), s = map ? subjectMask(map, 320, greyOf(mine, w, h), w, h) : null;
   if (s) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), d = g.createImageData(w, h); s.m.forEach((v, i) => { d.data[i * 4] = v * 255; d.data[i * 4 + 3] = 255; }); g.putImageData(d, 0, 0); s.canvas = c; }
-  subject = s; $('blur').disabled = !s; $('blurnote').textContent = s ? 'Shapes keep your subject in the picture.' : map ? 'No clear subject in this one, so there is nothing to blur behind.' : 'Blur is not ready yet. It works once the first download has finished.'; if (shape) preview();
+  subject = s; if (s && mode === 'cam' && checked && !checked.bad && $('held').hidden && missed(checked, (x, y) => s.m[(y * h | 0) * w + (x * w | 0)] > .6)) verdict(true, 'The background is sharper than your subject. Tap the subject on screen to focus, then retake it.');
+  $('blur').disabled = !s; $('blurnote').textContent = s ? 'Shapes keep your subject in the picture.' : map ? 'No clear subject in this one, so there is nothing to blur behind.' : 'Blur is not ready yet. It works once the first download has finished.'; if (shape) preview();
 }
 function develop(w, id, o, f = fixes()) {
   const q = shape ? shapeBox(shot.width / shot.height, shape, subject) : { x: 0, y: 0, w: 1, h: 1 }, c = document.createElement('canvas'), full = shot.width * q.w; c.width = Math.round(Math.min(w, full, shape ? w * Math.min(1, 1.1 * shape) : w)); c.height = Math.round(c.width * shot.height * q.h / full); const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height, a = f.turn * Math.PI / 180, z = Math.cos(a) + Math.abs(Math.sin(a)) * Math.max(H / W, W / H);
@@ -297,21 +303,42 @@ $('shut').onclick = () => {
   if (counting) { stopCount(); say(idle()); return; } if (!timer || mode !== 'cam' || busy) return take(); menu(false); let n = timer; const show = () => { $('count').textContent = n; $('count').hidden = false; say('Tap the shutter again to stop'); if (n <= 3) speak(String(n), true); }; show();
   counting = setInterval(() => { if (--n > 0) show(); else { stopCount(); take(); } }, 1000);
 };
+// How far to turn the photo to make it level: from the phone's tilt sensor, or from a strong straight edge when there is no sensor reading.
+function level(live, a, b) {
+  let t = null; if (live && a !== null) { if (b !== null && Math.abs(a - b) > 2.5) return 0; t = a; }
+  else if (live && tilt !== null) return 0; // the sensor works, but the phone points at the floor or the sky
+  else { const k = 320 / Math.max(shot.width, shot.height), w = Math.round(shot.width * k), h = Math.round(shot.height * k), e = tiltOf(greyOf(shot, w, h), w, h); if (e && e.trust > 1.2 && e.peak > 1.5) t = e.tilt; }
+  return t !== null && Math.abs(t) >= .7 && Math.abs(t) <= 9 ? t : 0; // a bigger tilt is probably on purpose
+}
+let softs = 0, checked = null;
+function soft(v) {
+  const w = Math.round(Math.min(900, shot.width * .8)), h = Math.round(w * shot.height / shot.width); checked = softness(greyOf(shot, w, h), w, h); if (!checked || checked.blur < .43) { softs = 0; return ''; }
+  softs++; checked.bad = true; const z = v.z * (stream?.getVideoTracks()[0]?.getSettings().zoom || 1); speak('That one looks blurry', true);
+  return z > 1.9 ? 'This looks soft because of the zoom. Step closer and retake it.' : softs > 1 ? 'Blurry again. Wipe the lens, hold still and retake it.' : 'This looks blurry. Hold still and retake it.';
+}
+function verdict(bad, text) { $('note').textContent = text; $('note').classList.toggle('bad', !!bad); $('back').textContent = bad ? 'Retake' : 'Back'; }
 async function take() {
-  const [, , sw] = rect(view); if (busy || !sw || !size()[0]) return; busy = true; const why = was && !byHand && box ? reason : ''; menu(false); $('shoot').classList.add('busy'); const v = { ...view }; let info = '';
+  const [, , sw] = rect(view); if (busy || !sw || !size()[0]) return; busy = true; const why = was && !byHand && box ? reason : ''; menu(false); $('shoot').classList.add('busy'); const v = { ...view }, live = mode === 'cam', lean = () => performance.now() - tiltAt < 400 && tilt !== null ? (selfie ? tilt : -tilt) : null, lean0 = lean(); let info = '';
   try {
     if (mode === 'cam') {
       say('Hold still…'); let F = await burst(v); const ref = Float32Array.from(grey()); let full = null; shotFrom = ''; try { full = await fullPhoto(v, ref); } catch (e) { shotFrom = 'live view, photo failed: ' + (e.name || 'error') + ' ' + (e.message || ''); }
       if (full) shot = full; else { if (hires) { const big = await bigBurst(v); if (big) { F = big; shotFrom += ' (large feed)'; } } say('Finishing…'); const r = await stack(F); shot = r.canvas; if (r.frames > 2) info = `${r.frames} frames combined for less noise.`; }
     } else shot = crop(v, Math.round(Math.min(3000, sw)));
   } catch { shot = crop(v, Math.round(Math.min(1800, sw))); }
-  busy = false; $('shoot').classList.remove('busy'); if (mode === 'start') return; subject = null; shape = 0; $('blur').value = 0; $('blur').disabled = true; $('blurnote').textContent = 'Looking for the subject…'; shapes();
-  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('more').hidden = $('auto').hidden = $('flip').hidden = $('tip').hidden = true; for (const i of ['bright', 'warm', 'turn']) $(i).value = 0;
-  $('note').textContent = shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}. Getting closer keeps more detail.` : `${(shot.width * shot.height / 1e6).toFixed(1)} megapixels. ${why || info || 'Press the photo to compare.'}`;
+  busy = false; $('shoot').classList.remove('busy'); if (mode === 'start') return; subject = null; $('turn').value = 0; shape = 0; $('blur').value = 0; $('blur').disabled = true; $('blurnote').textContent = 'Looking for the subject…'; shapes();
+  seed = 1 + (Math.random() * 1e6 | 0); $('shoot').hidden = true; $('edit').hidden = false; $('more').hidden = $('auto').hidden = $('flip').hidden = $('tip').hidden = true; for (const i of ['bright', 'warm']) $(i).value = 0; styles();
+  const lean1 = lean(), fixed = straight ? level(live, lean0, lean1) : 0, bad = live ? soft(v) : ''; if (fixed) $('turn').value = Math.round(fixed * 10);
+  verdict(bad, `${shot.width < 900 ? `Small crop, ${shot.width} × ${shot.height}.` : `${(shot.width * shot.height / 1e6).toFixed(1)} megapixels.`} ${bad || (fixed ? `Straightened by ${Math.abs(fixed).toFixed(1)}°. ` : '') + (shot.width < 900 ? 'Getting closer keeps more detail.' : why || info || (fixed ? '' : 'Press the photo to compare.'))}`.trim());
   const L = $('looks'); L.textContent = ''; for (const l of [{ id: 'none', name: 'No look' }, ...LOOKS]) { const b = document.createElement('button'); b.dataset.id = l.id; b.append(document.createElement('canvas'), l.name); b.setAttribute('aria-pressed', l.id === look); b.onclick = () => { look = l.id; for (const q of L.children) q.setAttribute('aria-pressed', q === b); preview(); }; L.append(b); } setTimeout(thumbs, 60);
   preview(); findSubject();
 }
-for (const i of ['blur', 'strength', 'grain', 'leak', 'autofix', 'bright', 'warm', 'sharp', 'turn']) $(i).oninput = preview;
+for (const i of ['blur', 'strength', 'grain', 'leak', 'autofix', 'bright', 'warm', 'sharp', 'turn']) $(i).oninput = () => { styles(); preview(); };
+// Natural keeps the photo close to what the camera saw; Enhanced is the usual clean-up. The choice stays for the next photos.
+const STYLES = { natural: { autofix: 12, sharp: 8 }, enhanced: { autofix: 60, sharp: 30 } };
+function styles() { for (const n in STYLES) $(n).setAttribute('aria-pressed', Object.entries(STYLES[n]).every(([i, v]) => +$(i).value === v)); }
+const style = n => { for (const [i, v] of Object.entries(STYLES[n])) $(i).value = v; styles(); };
+for (const n in STYLES) $(n).onclick = () => { style(n); $('bright').value = $('warm').value = 0; if (n === 'natural') { look = 'none'; for (const b of $('looks').children) b.setAttribute('aria-pressed', b.dataset.id === 'none'); } try { localStorage.setItem('style', n); } catch {} preview(); };
+try { style(localStorage.getItem('style') === 'natural' ? 'natural' : 'enhanced'); } catch { style('enhanced'); }
 const tab = n => { for (const [b, p] of [['tabfix', 'fix'], ['tabshape', 'cut'], ['tablook', 'film']]) { $(p).hidden = b !== n; $(b).setAttribute('aria-pressed', b === n); } }; for (const n of ['tabfix', 'tabshape', 'tablook']) $(n).onclick = () => tab(n);
 $('back').onclick = () => { $('edit').hidden = true; $('shoot').hidden = false; $('more').hidden = $('auto').hidden = false; $('flip').hidden = mode !== 'cam'; hush = false; view = { ...HOME }; clear(); first = mode === 'still' && auto; if (wantCam && !stream) camera(); };
 let made = null; // last finished photo, kept so a second tap on Share is instant
@@ -324,7 +351,7 @@ async function finish() {
 }
 async function working(b, text, job) { const t = b.textContent; $('save').disabled = $('share').disabled = true; b.textContent = text; try { await job(); } finally { b.textContent = t; $('save').disabled = $('share').disabled = false; } }
 const hold = f => { $('held').src = URL.createObjectURL(f); $('held').hidden = false; $('out').hidden = true; $('note').textContent = 'Not saved yet. Press and hold the photo to save it.'; };
-$('save').onclick = () => working($('save'), 'Saving…', async () => {
+$('save').onclick = () => $('note').classList.remove('bad') || working($('save'), 'Saving…', async () => {
   let f; try { f = await finish(); } catch { $('note').textContent = 'The photo could not be made. Close other apps and try again.'; return; }
   try { if (dl) { await dl.save({ filename: f.name, data: f }); $('note').textContent = 'Saved.'; } else if (self === top) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); $('note').textContent = 'Saved to your downloads.'; } else throw 0; }
   catch { hold(f); }
