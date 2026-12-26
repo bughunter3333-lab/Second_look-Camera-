@@ -13,7 +13,8 @@ header button{min-height:44px;margin-bottom:4px;padding:0 10px;font-size:15px}he
 .finder{flex:1;display:grid;place-items:center;min-height:0;container-type:size}
 .glass{position:relative;width:min(100cqw,75cqh);aspect-ratio:3/4;background:#111;overflow:hidden;border-radius:14px;box-shadow:0 0 0 5px var(--ink)}
 @media(max-width:560px){.finder{padding:0 5px}}
-#view{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:0 0}
+#view{position:relative;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 .start{position:absolute;inset:auto 0 0;padding:90px 18px 18px;display:grid;gap:8px;background:linear-gradient(#1110,#111c 38%,#111e);color:#fff}
 .start p{margin:0 0 6px;font-size:21px;line-height:1.2;font-weight:700;text-wrap:balance}
 .start small{font-size:14px;line-height:1.35}

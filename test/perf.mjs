@@ -1,0 +1,12 @@
+// How hard the live view works, with the processor slowed 4x and a 4K camera. PHOTO is a still the fake camera sways over.
+import { createRequire } from 'node:module'; import http from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { execSync } from 'node:child_process';
+const { chromium } = createRequire('/opt/npm-tools/node_modules/')('playwright'), T = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', wasm: 'application/wasm' };
+const s = http.createServer((q, a) => { const f = 'site' + (q.url === '/' ? '/index.html' : q.url); if (!existsSync(f)) { a.statusCode = 404; return a.end(); } a.setHeader('content-type', T[f.split('.').pop()] || 'application/octet-stream'); a.end(readFileSync(f)); }).listen(8129);
+if (!existsSync('/tmp/e2e/uhd.mjpeg')) execSync(`ffmpeg -y -v error -loop 1 -framerate 30 -i ${process.env.PHOTO} -vf "scale=4200:-1,crop=3840:2160:'150+60*sin(t*1.5)':'200+40*sin(t*2)',format=yuvj420p" -t 6 -c:v mjpeg -q:v 5 /tmp/e2e/uhd.mjpeg`);
+const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-file-for-fake-video-capture=/tmp/e2e/uhd.mjpeg'] });
+const p = await (await b.newContext({ viewport: { width: 424, height: 860 }, deviceScaleFactor: 2, permissions: ['camera'] })).newPage(); p.on('pageerror', e => console.log('ERROR', e.message));
+await p.addInitScript(() => { const R = requestAnimationFrame.bind(window), L = window.costs = []; window.requestAnimationFrame = f => R(t => { const a = performance.now(); f(t); L.push(performance.now() - a); }); });
+await p.goto('http://localhost:8129/'); const c = await p.context().newCDPSession(p); await p.click('#cam'); await p.waitForFunction(() => !document.getElementById('clear').disabled, null, { timeout: 60000 });
+await c.send('Emulation.setCPUThrottlingRate', { rate: 4 }); await p.waitForTimeout(1500); await p.evaluate(() => { costs.length = 0; }); await p.waitForTimeout(8000);
+const r = await p.evaluate(() => { const v = document.getElementById('video'), a = [...costs].sort((x, y) => x - y), q = k => +(a[a.length * k | 0] || 0).toFixed(1); return { camera: v.videoWidth + 'x' + v.videoHeight, screenUpdatesPerSec: +(a.length / 8).toFixed(1), msMedian: q(.5), ms95: q(.95), msWorst: q(.999), busyPct: +(a.reduce((x, y) => x + y, 0) / 80).toFixed(1), say: document.getElementById('say').textContent }; });
+console.log(JSON.stringify(r)); await p.screenshot({ path: '/tmp/e2e/perf.png' }); await b.close(); s.close();

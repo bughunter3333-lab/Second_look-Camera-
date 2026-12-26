@@ -1,10 +1,11 @@
-import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { drawScene } from './scene.js';
+import { createTracker } from './tracker.js'; import { guide, clampBox } from './guide.js'; import { suggest } from './suggest.js'; import { frameSubject } from './subject.js'; import { finder } from './finder.js'; import { eyes, alike } from './eyes.js'; import { align, enlarge, merge, locate, sharpness } from './quality.js'; import { enhance, lightTip } from './enhance.js'; import { LOOKS, applyLook } from './looks.js'; import { drawScene } from './scene.js';
 const $ = i => document.getElementById(i), cv = $('view'), ctx = cv.getContext('2d'), video = $('video');
 const AW = 144, AH = 192, an = document.createElement('canvas'); an.width = AW; an.height = AH; const actx = an.getContext('2d', { willReadFrequently: true });
 const scene = drawScene(document.createElement('canvas'));
 let mode = 'start', src = scene, stream = null, box = null, tracker = null, draft = null, was = false, fitOn = false, lastT = -1, lastA = 0, wait = null, first = false, idea = 0, tilt = null, showLevel = false, grid = true, wantCam = false, caps = null;
 let auto = true, byHand = false, hush = false, prevG = null, still = 0, rest = 0, looking = 0, away = 0;
 let view = { cx: .5, cy: .5, z: 1 };
+let cost = 10, drawn = '', opened = 0, focused = -1e9;
 let busy = false, autoSnap = false, lined = 0, tapAt = null, tipT = 0, torch = false;
 const HOME = { cx: .5, cy: .5, z: 1 };
 
@@ -14,13 +15,33 @@ function rect(v) { const b = base(); return [b.x + (v.cx - .5 / v.z) * b.w, b.y 
 const toScreen = b => ({ cx: (b.cx - view.cx) * view.z + .5, cy: (b.cy - view.cy) * view.z + .5, s: b.s * view.z });
 const toBase = b => ({ cx: (b.cx - .5) / view.z + view.cx, cy: (b.cy - .5) / view.z + view.cy, s: b.s / view.z });
 function paint(c, w, h, v) { c.fillStyle = '#111'; c.fillRect(0, 0, w, h); if (size()[0]) c.drawImage(src, ...rect(v), 0, 0, w, h); }
-function grab(v) { paint(actx, AW, AH, v); return actx.getImageData(0, 0, AW, AH).data; }
-function grey() { const p = grab(HOME), o = new Uint8ClampedArray(AW * AH); for (let i = 0; i < o.length; i++) o[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2]; return o; }
+// Reading full camera frames is slow on phones, so each one is first shrunk on the graphics chip and only the small copy is read.
+const mini = document.createElement('canvas'); mini.width = 384; mini.height = 512; const mctx = mini.getContext('2d', { alpha: false });
+function shrinkView(v) { paint(mctx, 384, 512, v); return mini; }
+function grab(v, from = shrinkView(v)) { actx.drawImage(from, 0, 0, AW, AH); return actx.getImageData(0, 0, AW, AH).data; }
+function grey(p = grab(HOME)) { const o = new Uint8ClampedArray(AW * AH); for (let i = 0; i < o.length; i++) o[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2]; return o; }
+
+// A small copy of the live frame, read in the background where the browser allows it. The first one is checked against the page's own reading.
+let trusted = false, seeing = false;
+async function readLive(full = false) {
+  const own = trusted || eyes.off ? null : grey(), d = await eyes.look(video, rect(HOME), AW, AH, full);
+  if (d && (!own || alike(own, d.g))) { trusted = true; return d; } if (d) eyes.quit();
+  const small = shrinkView(HOME), px = grab(HOME, small), g = grey(px); if (!full) return { g }; fctx.drawImage(small, 0, 0, 320, 320); return { g, px, sq: fctx.getImageData(0, 0, 320, 320).data };
+}
+// Uses one live frame: follows the marked shot, or looks for a new one. Dropped if things changed while it was being read.
+function useLive(g, t, who, job) {
+  if (mode !== 'cam' || tracker !== who || wait !== job) return;
+  if (!tracker) { if (wait) follow(g); else if (auto && !box && !draft && !pts.size) lookFor(g, t); return; }
+  const r = tracker.update(g); if (wait) follow(g); light(g, t);
+  if (r.lost) { const hand = byHand; clear(hand || !auto ? 'Lost sight of it.' + (auto ? '' : ' Draw the frame again.') : ''); rest = t + (hand ? 1500 : 500); return; }
+  box = r.box; const gone = auto && !byHand && (Math.abs(box.cx - .5) > .8 || Math.abs(box.cy - .5) > .8 || box.s > 2);
+  away = gone ? away || t : 0; if (away && t - away > 900) clear();
+}
 
 let said = ''; function say(t, ok = false) { if (t !== said) { said = t; $('say').textContent = t; } $('say').classList.toggle('ok', ok); $('shut').classList.toggle('ok', ok); }
 const idle = () => mode === 'cam' && auto ? (hush ? 'Cleared. Point somewhere new, or draw your own.' : 'Looking for a shot…') : mode === 'cam' ? 'Drag a frame round what caught your eye' : 'Drag a frame. Use two fingers to move the photo.';
 function clear(msg) { box = tracker = draft = wait = null; first = false; was = fitOn = false; if (mode === 'cam') view = { ...HOME }; prevG = null; still = looking = away = 0; $('clear').disabled = true; buttons(); say(msg || idle()); }
-function lock(b, hand = false) { wait = null; first = false; byHand = hand; hush = false; away = 0; fitOn = false; if (mode === 'cam') view = { ...HOME }; box = b; was = false; if (mode === 'cam') tracker = createTracker(grey(), AW, AH, b); $('clear').disabled = false; buttons(); }
+function lock(b, hand = false, g = null) { wait = null; first = false; byHand = hand; hush = false; away = 0; fitOn = false; if (mode === 'cam') view = { ...HOME }; box = b; was = false; if (mode === 'cam') tracker = createTracker(g || grey(), AW, AH, b); $('clear').disabled = false; buttons(); }
 
 const WORDS = { cam: { left: 'Turn left', right: 'Turn right', up: 'Tilt up', down: 'Tilt down', closer: 'Step closer, or zoom to fit', back: 'Step back' }, still: { left: 'Drag the photo right', right: 'Drag the photo left', up: 'Drag the photo down', down: 'Drag the photo up', closer: 'Zoom in', back: 'Zoom out' } };
 
@@ -36,11 +57,11 @@ function buttons() {
   const now = stream.getVideoTracks()[0].getSettings().zoom || 1, set = [caps.zoom.min < 1 ? caps.zoom.min : 0, 1, 2, 4, 8].filter(v => v && v >= caps.zoom.min && v <= caps.zoom.max);
   for (const v of set) add((v < 1 ? v.toFixed(1).slice(1) : v) + 'x', async () => { clear(); rest = performance.now() + 600; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: v }] }); } catch {} setTimeout(buttons, 150); }, Math.abs(now - v) < .06);
 }
-function follow(g) { if (!wait?.track) return; const r = wait.track.update(g); wait.box = r.box; if (r.lost) { wait.lost = true; if (!box) wait = null; } }
+function follow(g) { if (!wait?.track) return; wait.g = g; const r = wait.track.update(g); wait.box = r.box; if (r.lost) { wait.lost = true; if (!box) wait = null; } }
 // Watches the live view and picks a frame once the phone is held fairly still.
-function lookFor(t) {
+function lookFor(g, t) {
   if (wait || (!hush && getting())) return;
-  const g = grey(); let m = 0; if (prevG) { for (let i = 0; i < g.length; i += 5) m += Math.abs(g[i] - prevG[i]); m /= g.length / 5; } else m = 99; prevG = g;
+  let m = 0; if (prevG) { for (let i = 0; i < g.length; i += 5) m += Math.abs(g[i] - prevG[i]); m /= g.length / 5; } else m = 99; prevG = g;
   light(g, t);
   if (hush) { if (m > 14 && m < 99) { hush = false; say(idle()); } return; }
   if (t < rest) return; looking ||= t; still = m < 8 ? still + 1 : 0;
@@ -54,27 +75,27 @@ function frame(t) {
   if (!$('edit').hidden || document.hidden) return;
   const d = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * d), H = Math.round(cv.clientHeight * d); if (!W) return;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  if (mode === 'cam' && auto && !box && !draft && !pts.size && t - lastA > (wait ? 38 : 120) && video.currentTime !== lastT) { lastA = t; lastT = video.currentTime; if (wait) follow(grey()); else lookFor(t); }
-  if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
-  if (tracker && t - lastA > 38 && video.currentTime !== lastT) {
-    lastA = t; lastT = video.currentTime; const now = grey(), r = tracker.update(now); if (wait) follow(now); light(now, t);
-    if (r.lost) { const hand = byHand; clear(hand || !auto ? 'Lost sight of it.' + (auto ? '' : ' Draw the frame again.') : ''); rest = t + (hand ? 1500 : 500); }
-    else {
-      box = r.box; const gone = auto && !byHand && (Math.abs(box.cx - .5) > .8 || Math.abs(box.cy - .5) > .8 || box.s > 2);
-      away = gone ? away || t : 0; if (away && t - away > 900) clear();
-    }
+  const gap = Math.min(150, Math.max(38, cost * 3)); // slower phones check fewer frames, so the view stays smooth
+  if (mode === 'cam' && !seeing && t - lastA > (tracker || wait ? gap : Math.max(120, gap)) && video.currentTime !== lastT && (tracker || (auto && !box && !draft && !pts.size))) {
+    lastA = t; lastT = video.currentTime; seeing = true; const who = tracker, job = wait, t0 = performance.now(), asked = readLive(), spent = performance.now() - t0;
+    asked.then(d => { const t1 = performance.now(); useLive(d.g, t, who, job); cost += (spent + performance.now() - t1 - cost) * .2; }).catch(() => {}).finally(() => { seeing = false; });
   }
+  if (first && !box && !wait && !getting()) { first = false; seek(idea = 0); }
   if (fitOn && box) {
     const z = 1 / box.s, half = mode === 'cam' ? Math.min(.5, .5 / z) : 0, c = v => mode === 'cam' ? Math.min(1 - half, Math.max(half, v)) : v;
     const g = { cx: c(box.cx), cy: c(box.cy), z: mode === 'cam' ? Math.max(1, z) : z }, k = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : .22; for (const q in g) view[q] += (g[q] - view[q]) * k;
   }
-  paint(ctx, W, H, view);
+  const b = draft || (box && toScreen(box)) || (mode === 'start' && { cx: .775, cy: .455, s: .33 }), g = b && guide(b, was);
+  if (b && !draft && box) { if (g.aligned && !was) { lined = t; if (mode === 'cam' && t - focused > 4000) { focused = t; focusOn(.5, .5, false); } } was = g.aligned; if (!busy) say(g.aligned ? (autoSnap ? 'Lined up. Hold still…' : 'Lined up. Take it.') : WORDS[mode][g.move], g.aligned); if (autoSnap && g.aligned && mode === 'cam' && !busy && t - lined > 900) $('shut').onclick(); }
+  // The picture is only redrawn when something on it has changed. The live camera is shown by the video itself, underneath.
+  const live = mode === 'cam', level = showLevel && tilt !== null && live, tapped = tapAt && t - tapAt.t < 1200, n = v => v.toFixed(4);
+  const key = [opened, mode, W, H, grid, level && tilt.toFixed(1), tapped && Math.min(250, t - tapAt.t), n(view.cx), n(view.cy), n(view.z), b && [n(b.cx), n(b.cy), n(b.s), !!draft, g.aligned, g.move]].join();
+  if (key === drawn) return; drawn = key;
+  if (live) { ctx.clearRect(0, 0, W, H); video.style.transform = `translate(${(.5 - view.cx * view.z) * 100}%,${(.5 - view.cy * view.z) * 100}%) scale(${view.z})`; } else paint(ctx, W, H, view);
   if (grid && mode !== 'start') { ctx.fillStyle = '#ffffff66'; for (const q of [1 / 3, 2 / 3]) { ctx.fillRect(W * q, 0, d, H); ctx.fillRect(0, H * q, W, d); } }
-  if (showLevel && tilt !== null && mode === 'cam') { const ok = Math.abs(tilt) < 1.2; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-tilt * Math.PI / 180); ctx.fillStyle = ok ? '#4ee08a' : '#fff'; ctx.fillRect(-W * .2, -d, W * .4, 2 * d); ctx.restore(); }
-  if (tapAt && t - tapAt.t < 1200) { const q = 1 + .5 * Math.max(0, 1 - (t - tapAt.t) / 250); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * d; ctx.beginPath(); ctx.arc(tapAt.x * W, tapAt.y * H, 30 * d * q, 0, 7); ctx.stroke(); }
-  const b = draft || (box && toScreen(box)) || (mode === 'start' && { cx: .775, cy: .455, s: .33 });
+  if (level) { const ok = Math.abs(tilt) < 1.2; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-tilt * Math.PI / 180); ctx.fillStyle = ok ? '#4ee08a' : '#fff'; ctx.fillRect(-W * .2, -d, W * .4, 2 * d); ctx.restore(); }
+  if (tapped) { const q = 1 + .5 * Math.max(0, 1 - (t - tapAt.t) / 250); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * d; ctx.beginPath(); ctx.arc(tapAt.x * W, tapAt.y * H, 30 * d * q, 0, 7); ctx.stroke(); }
   if (!b) return;
-  const g = guide(b, was); if (!draft && box) { if (g.aligned && !was) { lined = t; if (mode === 'cam') focusOn(.5, .5, false); } was = g.aligned; if (!busy) say(g.aligned ? (autoSnap ? 'Lined up. Hold still…' : 'Lined up. Take it.') : WORDS[mode][g.move], g.aligned); if (autoSnap && g.aligned && mode === 'cam' && !busy && t - lined > 900) $('shut').onclick(); }
   const lw = 3.5 * d, x = (b.cx - b.s / 2) * W, y = (b.cy - b.s / 2) * H, bw = b.s * W, bh = b.s * H, m = lw * 1.2, ok = box && !draft && g.aligned;
   const X = ok ? m : x, Y = ok ? m : y, BW = ok ? W - 2 * m : bw, BH = ok ? H - 2 * m : bh;
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.roundRect(X, Y, BW, BH, 10 * d); ctx.fillStyle = mode === 'start' ? '#0000' : '#0004'; ctx.fill('evenodd');
@@ -100,7 +121,7 @@ cv.onpointermove = e => {
 cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); pinch = null; if (draft && e.type === 'pointerup') { const b = draft; draft = null; lock(toBase(b), true); } else if (draft) { draft = null; say(idle()); } else if (from && e.type === 'pointerup' && mode === 'cam') { tapAt = { x: from[0], y: from[1], t: performance.now() }; focusOn(from[0], from[1], true); } from = null; };
 cv.addEventListener('wheel', e => { if (mode === 'still') { e.preventDefault(); zoomBy(Math.exp(-e.deltaY / 500)); } }, { passive: false });
 
-function open(m, s) { mode = m; src = s; view = { ...HOME }; finder.start(); $('start').hidden = true; $('more').hidden = $('auto').hidden = false; $('snap').hidden = m !== 'cam'; $('torch').hidden = m !== 'cam' || !caps?.torch; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; hush = false; clear(); first = m === 'still' && auto; }
+function open(m, s) { mode = m; src = s; opened++; trusted = false; video.hidden = m !== 'cam'; view = { ...HOME }; finder.start(); $('start').hidden = true; $('more').hidden = $('auto').hidden = false; $('snap').hidden = m !== 'cam'; $('torch').hidden = m !== 'cam' || !caps?.torch; $('level').hidden = m !== 'cam' || !('DeviceMotionEvent' in window); $('find').disabled = $('shut').disabled = false; hush = false; clear(); first = m === 'still' && auto; }
 // Asks the phone to focus and set exposure at a point of the view, where the browser allows it.
 let refocus = 0;
 async function focusOn(x, y, hold) {
@@ -109,13 +130,13 @@ async function focusOn(x, y, hold) {
   clearTimeout(refocus); try { await tr.applyConstraints({ advanced: [set] }); } catch {} if (hold) refocus = setTimeout(() => { if (caps?.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 5000);
 }
 function light(g, t) { if (t - tipT < 700) return; tipT = t; const s = lightTip(g); $('tip').textContent = s; $('tip').hidden = !s; }
-function stop() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+function stop() { video.hidden = true; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
 function home(why) { stop(); wantCam = false; clear(); mode = 'start'; src = scene; view = { ...HOME }; $('start').hidden = false; $('more').hidden = $('auto').hidden = $('menu').hidden = $('tip').hidden = true; torch = false; $('torch').setAttribute('aria-pressed', false); $('find').disabled = $('shut').disabled = true; buttons(); say('Pick how you want to start'); if (why) $('why').textContent = why; }
 async function camera() {
   $('cam').disabled = true; $('cam').textContent = 'Starting…';
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw { name: 'Unsupported' };
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } });
     video.srcObject = stream; await video.play(); caps = stream.getVideoTracks()[0].getCapabilities?.() || null; wantCam = true;
     stream.getVideoTracks()[0].onended = () => home('The camera stopped. Start it again when you are ready.'); open('cam', video);
   } catch (e) {
@@ -142,14 +163,17 @@ $('auto').onclick = () => { auto = !auto; hush = false; $('auto').setAttribute('
 const fc = document.createElement('canvas'); fc.width = fc.height = 320; const fctx = fc.getContext('2d', { willReadFrequently: true });
 const FULL = { cx: .5, cy: .5, s: 1 };
 async function seek(n) {
-  if (wait) return; const v = mode === 'cam' ? HOME : { ...view }, job = wait = { px: grab(v), track: mode === 'cam' ? createTracker(grey(), AW, AH, FULL) : null, box: FULL, lost: false };
-  if (!box) say('Looking for a shot…'); paint(fctx, 320, 320, v); const map = await finder.run(fctx.getImageData(0, 0, 320, 320).data);
+  if (wait) return; const cam = mode === 'cam', v = cam ? HOME : { ...view }, job = wait = { px: null, g: null, track: null, box: FULL, lost: false }; let sq;
+  if (!box) say('Looking for a shot…');
+  if (cam) { const d = await readLive(true); if (wait !== job) return; job.px = d.px; job.g = d.g; job.track = createTracker(d.g, AW, AH, FULL); sq = d.sq; }
+  else { const small = shrinkView(v); job.px = grab(v, small); fctx.drawImage(small, 0, 0, 320, 320); sq = fctx.getImageData(0, 0, 320, 320).data; }
+  const map = await finder.run(sq);
   if (wait !== job) return; wait = null; if (draft || job.lost) return;
   const list = map ? frameSubject(map, 48, 64) : [];
   for (const b of suggest(job.px, AW, AH)) if (!b.plain && list.length < 4 && list.every(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) > .2 || Math.abs(o.s - b.s) > .25)) list.push(b);
-  if (!list.length) { rest = performance.now() + 700; if (!box) say('Nothing stands out here. Point somewhere else.'); return; }
+  if (!list.length) { rest = performance.now() + 1500; if (!box) say('Nothing stands out here. Point somewhere else.'); return; }
   const b = list[n % list.length], f = job.box;
-  lock(mode === 'cam' ? { cx: f.cx + (b.cx - .5) * f.s, cy: f.cy + (b.cy - .5) * f.s, s: b.s * f.s } : { cx: (b.cx - .5) / v.z + v.cx, cy: (b.cy - .5) / v.z + v.cy, s: b.s / v.z }); if (mode === 'cam') navigator.vibrate?.(15);
+  lock(mode === 'cam' ? { cx: f.cx + (b.cx - .5) * f.s, cy: f.cy + (b.cy - .5) * f.s, s: b.s * f.s } : { cx: (b.cx - .5) / v.z + v.cx, cy: (b.cy - .5) / v.z + v.cy, s: b.s / v.z }, false, job.g); if (mode === 'cam') navigator.vibrate?.(15);
 }
 // True while the finder is still arriving. After 25 seconds the simpler colour method takes over until it is ready.
 function getting() { if (finder.state !== 'loading' || performance.now() - finder.since > 25000) return false; if (!box) say(`Getting ready, first time only… ${finder.pct}%`); return true; }
